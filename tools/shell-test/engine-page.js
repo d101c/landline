@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Phone Settings › Engine, drawn in each of its states, without installing
-// anything: gjs -m tools/shell-test/engine-page.js <dossier des captures>
-// Lancé par tools/shell-test/engine-page.sh (HOME temporaire, GTK sur
-// broadway). systemd et le moteur sont des doublures ; les états sont
-// amenés en passant à l'installateur les événements qu'il recevrait.
+// anything: gjs -m tools/shell-test/engine-page.js <folder for the pictures>
+// Run by tools/shell-test/engine-page.sh (temporary HOME, a mutter with no
+// screen). What is installed, whether the engine answers and whether an
+// iPhone is linked are stand-ins given to the page.
 import Adw from 'gi://Adw?version=1';
 import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
@@ -12,30 +12,18 @@ import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 
 import {buildEnginePage} from '../../extension/lib/enginePage.js';
-import {EngineInstaller, enginePaths} from '../../extension/lib/engineInstaller.js';
+import {INSTALL_COMMANDS, UNINSTALL_COMMANDS} from '../../extension/lib/engineState.js';
 
 const [shots] = ARGV;
 const here = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
 const extension = Gio.File.new_for_path(`${here}/../../extension`);
-const home = GLib.get_home_dir();
-const write = (path, text, mode = 0o644) => {
-    GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o755);
-    GLib.file_set_contents(path, text);
-    GLib.chmod(path, mode);
-};
 const sleep = ms => new Promise(r => GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
     r();
     return GLib.SOURCE_REMOVE;
 }));
 
-const release = {version: '0.2.0', arch: 'x86_64', url: 'http://127.0.0.1:9/none.tar.zst',
-    sha256: 'a'.repeat(64), setupSha256: 'b'.repeat(64), leParamsSha256: 'c'.repeat(64)};
-const systemd = {
-    reload: async () => {}, enable: async () => {}, disable: async () => {}, restart: async () => {},
-    stop: async () => {}, resetFailed: async () => {}, activeState: async () => 'active',
-    unitState: async () => ({active: 'active', pid: 0, started: 0}),
-};
-const settings = {set_boolean: () => {}};
+const requests = [];
+const settings = {set_boolean: (key, value) => requests.push(`${key}=${value}`)};
 
 const app = new Adw.Application({application_id: 'io.github.d101c.landline.EnginePage'});
 let n = 0;
@@ -64,99 +52,90 @@ async function shot(window, name) {
 // A few checks besides the pictures: the exit status says whether they held.
 let failures = 0;
 function expect(label, got, want) {
-    if (got === want) {
+    const a = JSON.stringify(got), b = JSON.stringify(want);
+    if (a === b) {
         print(`ok   ${label}`);
     } else {
         failures++;
-        printerr(`ÉCHEC ${label} : ${got} au lieu de ${want}`);
+        printerr(`FAIL ${label}: ${a} instead of ${b}`);
     }
 }
 
-function findWidget(widget, type) {
+function widgets(widget, type, found = []) {
     if (widget instanceof type)
-        return widget;
-    for (let c = widget.get_first_child(); c; c = c.get_next_sibling()) {
-        const found = findWidget(c, type);
-        if (found)
-            return found;
-    }
-    return null;
+        found.push(widget);
+    for (let c = widget.get_first_child(); c; c = c.get_next_sibling())
+        widgets(c, type, found);
+    return found;
 }
 
-// "Uninstall the Engine…", shown and clickable.
-function uninstallUsable(window) {
-    const row = findWidget(window, Adw.ButtonRow);
-    return row !== null && row.is_visible() && row.is_sensitive();
-}
+// The buttons of the page that can be clicked, by their label.
+const buttons = window => widgets(window.get_content(), Gtk.Button)
+    .filter(b => b.get_mapped() && b.label).map(b => b.label);
+// The commands shown: selectable text, in the order of the page.
+const commands = window => widgets(window.get_content(), Gtk.Label)
+    .filter(l => l.get_mapped() && l.has_css_class('monospace')).map(l => [l.label, l.selectable]);
+const says = (window, text) => widgets(window.get_content(), Gtk.Label).some(l => l.get_mapped() && l.label.includes(text));
 
-// A window with the page, in a fresh home folder state.
-function open(prepare, scheme = Adw.ColorScheme.FORCE_DARK) {
-    GLib.spawn_command_line_sync(`rm -rf ${home}/.local/lib/landline`);
-    prepare?.();
+// A window with the page. found: what is installed; answers, phone: what
+// the engine says.
+function open({found = null, answers = false, phone = false}, scheme = Adw.ColorScheme.FORCE_DARK) {
     Adw.StyleManager.get_default().color_scheme = scheme;
     const window = new Adw.PreferencesWindow({application: app, default_width: 720, default_height: 900});
-    const paths = enginePaths();
-    const installer = new EngineInstaller({release, paths, systemd, probe: async () => false});
-    const page = buildEnginePage({window, settings, dir: extension, gettext: s => s, release, paths, systemd, installer});
+    const looks = [];
+    const page = buildEnginePage({
+        window, settings, dir: extension, gettext: s => s, wanted: '0.2.0',
+        find: async () => found, probe: async () => answers, linked: async () => phone,
+        socket: '/nonexistent', onLook: look => looks.push(look),
+    });
     window.add(page);
     window.present();
-    return {window, installer};
+    return {window, looks};
 }
 
-const engine = version => () => {
-    const base = `${home}/.local/lib/landline/engine`;
-    write(`${base}/landlined`, '#!/bin/sh\n', 0o755);
-    if (version)
-        write(`${base}/VERSION`, `${version}\n`);
-    write(`${base}/system/landline-setup`, '#!/bin/sh\nexit 1\n', 0o755);
-    write(`${base}/landline-le-params`, 'x', 0o755);
-};
+const script = [INSTALL_COMMANDS.script.join('\n'), true];
 
 async function main() {
-    let {window, installer} = open(null);
+    let {window, looks} = open({});
     await shot(window, 'absent');
-    installer._emit({type: 'begin'});
-    installer._emit({type: 'progress', done: 3, total: 8});
-    await shot(window, 'download');
-    installer._emit({type: 'downloaded'});
-    installer._emit({type: 'verified'});
-    installer._emit({type: 'installed', previous: true});
-    await shot(window, 'start');
-    installer._emit({type: 'failed', error: 'silent'});
-    await shot(window, 'silent');
+    expect('no engine: said', says(window, 'Landline needs its engine'), true);
+    expect('no engine: every way to install, as selectable text',
+        commands(window), [[INSTALL_COMMANDS.ubuntu.join('\n'), true], [INSTALL_COMMANDS.fedora.join('\n'), true], script]);
+    expect('no engine: no button at all', buttons(window), []);
+    expect('the window is told what was found', looks, [{state: 'absent', answers: false}]);
     window.destroy();
 
-    ({window, installer} = open(engine('0.2.0')));
-    for (const e of [{type: 'begin'}, {type: 'downloaded'}, {type: 'verified'}, {type: 'installed', previous: true},
-        {type: 'answered'}, {type: 'system-needed', manual: false}])
-        installer._emit(e);
-    await shot(window, 'password');
-    expect('password asked for: Uninstall usable', uninstallUsable(window), true);
-    installer._emit({type: 'system-asking'});
-    expect('password window up: Uninstall greyed out', uninstallUsable(window), false);
-    installer._emit({type: 'system-result', result: 'refused'});
-    expect('password refused: Uninstall usable again', uninstallUsable(window), true);
-    await shot(window, 'refused');
-    installer._emit({type: 'system-skip'});
-    await shot(window, 'done');
-    window.destroy();
-
-    ({window, installer} = open(engine('0.1.0')));
+    ({window, looks} = open({found: {where: 'home', version: '0.1.0'}, answers: true, phone: true}));
     await shot(window, 'update');
-    expect('engine installed, nothing running: Uninstall usable', uninstallUsable(window), true);
-    installer._emit({type: 'begin'});
-    expect('update running: Uninstall greyed out', uninstallUsable(window), false);
-    installer._emit({type: 'downloaded'});
-    installer._emit({type: 'failed', error: 'mismatch'});
-    expect('update failed: Uninstall usable again', uninstallUsable(window), true);
-    await shot(window, 'mismatch');
+    expect('older engine: an update is ready', says(window, 'An update is ready'), true);
+    expect('older engine: the script, and how to remove', commands(window), [script, [UNINSTALL_COMMANDS.join('\n'), true]]);
+    expect('older engine, iPhone linked: no button', buttons(window), []);
     window.destroy();
 
-    ({window, installer} = open(engine(null), Adw.ColorScheme.FORCE_LIGHT));
+    ({window, looks} = open({found: {where: 'home', version: '0.2.0'}, answers: true}));
+    await shot(window, 'running');
+    expect('current engine, no iPhone: Link My iPhone…, and nothing else', buttons(window), ['Link My iPhone…']);
+    expect('current engine: only how to remove', commands(window), [[UNINSTALL_COMMANDS.join('\n'), true]]);
+    widgets(window.get_content(), Gtk.Button).find(b => b.label === 'Link My iPhone…').emit('clicked');
+    expect('Link My iPhone…: asks the Shell, runs nothing', requests, ['tour-request=true']);
+    window.destroy();
+
+    ({window, looks} = open({found: {where: 'home', version: '0.2.0'}}));
+    await shot(window, 'silent');
+    expect('installed but silent: said', says(window, 'The engine does not answer'), true);
+    expect('installed but silent: the window is told', looks, [{state: 'current', answers: false}]);
+    expect('installed but silent: no button', buttons(window), []);
+    window.destroy();
+
+    ({window, looks} = open({found: {where: 'system', version: '0.3.0'}, answers: true, phone: true}, Adw.ColorScheme.FORCE_LIGHT));
+    await shot(window, 'package-light');
+    expect('engine of a package: said', says(window, 'installed with your system’s packages'), true);
+    expect('engine of a package: no command, no button', [commands(window), buttons(window)], [[], []]);
+    window.destroy();
+
+    ({window, looks} = open({found: {where: 'home', version: null}, answers: true, phone: true}, Adw.ColorScheme.FORCE_LIGHT));
     await shot(window, 'manual-light');
-    installer._emit({type: 'begin'});
-    installer._emit({type: 'failed', error: 'network'});
-    await shot(window, 'network-light');
+    expect('built from source: no command, no button', [commands(window), buttons(window)], [[], []]);
     window.destroy();
     app.quit();
 }

@@ -32,11 +32,16 @@ start_moteur() {
     exec 3> "$RT/scenario"
 }
 recu() { grep -c "RECU .*$1" "$OUT/moteur.log"; }
-cleanup() { kill "${SH:-}" "${MOTEUR:-}" 2>/dev/null; }
+cleanup() { kill "${SH:-}" "${MOTEUR:-}" "${SYSTEMD:-}" 2>/dev/null; }
 trap cleanup EXIT
 
 rm -f "$FAUX_SETUP_STATE"
 start_moteur --etat sans-iphone
+# Le gestionnaire systemd de la session, en doublure sur le bus privé : c'est
+# à lui que l'extension demande de démarrer ou de relancer le moteur.
+gjs -m "$S/faux-systemd.js" >> "$OUT/faux-systemd.log" 2>&1 &
+SYSTEMD=$!
+gdbus wait --session --timeout 10 org.freedesktop.systemd1 || { echo "FAIL le faux systemd n'a pas pris son nom"; exit 1; }
 gsettings set org.gnome.shell disable-user-extensions false
 gsettings set org.gnome.desktop.interface color-scheme "$SCHEME"
 gsettings set org.gnome.desktop.interface enable-animations true
@@ -259,7 +264,7 @@ if want panne; then
 # libellés de l'iPhone en français (captures o*, f*, l*)
 # ============================================================================
 NOTICE="This computer can’t offer messages and contacts right now."
-relances() { grep -c -- "--user restart landline-engine.service" "$OUT/systemctl.log" 2>/dev/null; }
+relances() { grep -c "^RestartUnit landline-engine.service" "$OUT/systemd.log" 2>/dev/null; }
 echo '{"experimental": true, "device_class": true, "ertm": true, "persistent": true}' > "$FAUX_SETUP_STATE"
 pilote helper; sleep 0.6
 moteur delai balayage 1; moteur delai liens 0.8; moteur delai oubli 0.5
@@ -283,7 +288,7 @@ expect "Fix It : moteur relancé, le parcours reste là et le dit" "$(field o04 
 shot o4-relance
 wait_for "d['view']['tour']['obex']" '"fixed"' 40
 sleep 0.5
-expect "moteur revenu, liens remontés, services proposés : dit, et quoi faire sur l'iPhone" "$(field o05 "[d['view']['tour']['step'], d['engine'], d['view']['link'], 'Messages and contacts are on offer again' in d['tourTexts'], 'help' in d['tourControls']]"), $(grep -c -- "--user start iphone" "$OUT/systemctl.log" 2>/dev/null)" '["switches", "connected", "linked", true, true], 0'
+expect "moteur revenu, liens remontés, services proposés : dit, et quoi faire sur l'iPhone" "$(field o05 "[d['view']['tour']['step'], d['engine'], d['view']['link'], 'Messages and contacts are on offer again' in d['tourTexts'], 'help' in d['tourControls']]"), $(grep -c "^StartUnit " "$OUT/systemd.log" 2>/dev/null)" '["switches", "connected", "linked", true, true], 0'
 shot o5-retabli
 moteur interrupteur messages; sleep 1
 expect "un interrupteur s'allume : retour au déroulé normal" "$(field o06 "[d['view']['tour']['obex'], d['view']['tour']['switches']['messages'], 'help' in d['tourControls']]")" '[null, true, true]'
@@ -336,7 +341,7 @@ touch "$RT/refuse-relance"
 moteur obex-injoignable
 wait_for "d['view']['card'].get('fixAction')" 'true' 80
 pilote click; sleep 0.8; pilote press fix; sleep 1.5; pilote click; sleep 0.8
-expect "systemctl refuse : dit, Fix It encore offert" "$(field o12 "[d['view']['card']['notices'], 'fix' in d['controls']]")" '[["The phone link could not be restarted."], true]'
+expect "systemd refuse la relance : dit, Fix It encore offert" "$(field o12 "[d['view']['card']['notices'], 'fix' in d['controls']]")" '[["The phone link could not be restarted."], true]'
 shot o9-menu-relance-refusee
 pilote key Escape; sleep 0.5
 rm -f "$RT/refuse-relance"
@@ -1592,9 +1597,9 @@ pilote key Escape; sleep 0.5
 moteur sans-iphone; sleep 1
 
 # --- moteur absent, puis de retour
-STARTS0=$(grep -c -- "--user start landline-engine.service" "$OUT/systemctl.log" 2>/dev/null)
+STARTS0=$(grep -c "^StartUnit landline-engine.service" "$OUT/systemd.log" 2>/dev/null)
 exec 3>&-; kill "$MOTEUR"; sleep 2
-expect "moteur arrêté : démarrage tenté une fois, puis dit en clair" "$(field s31 "[d['engine'], d['strong']]"), $(( $(grep -c -- "--user start landline-engine.service" "$OUT/systemctl.log") - ${STARTS0:-0} ))" '["absent", "Engine not running"], 1'
+expect "moteur arrêté : démarrage tenté une fois, puis dit en clair" "$(field s31 "[d['engine'], d['strong']]"), $(( $(grep -c "^StartUnit landline-engine.service" "$OUT/systemd.log") - ${STARTS0:-0} ))" '["absent", "Engine not running"], 1'
 pilote click; sleep 0.8
 shot 28-moteur-absent
 start_moteur; sleep 1.5

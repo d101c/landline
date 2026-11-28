@@ -207,8 +207,8 @@ export class ModelCore {
 
     // --- engine side -------------------------------------------------------
 
-    // Whether the engine is installed in the home folder, and older than
-    // the release this extension installs: {installed, outdated}.
+    // Whether an engine is installed, and older than the one this
+    // extension was made for: {installed, outdated}.
     setEngineInstall(info) {
         const old = this._engineInstall;
         if (old?.installed === info?.installed && old?.outdated === info?.outdated)

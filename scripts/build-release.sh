@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Construit l'archive portable du moteur, celle que l'installateur de
-# l'extension télécharge : une seule compilation qui tourne sur tout bureau
+# Construit l'archive portable du moteur, celle que
+# installer/install-engine.sh télécharge : une seule compilation qui tourne sur tout bureau
 # GNOME récent (Ubuntu, Debian, Fedora, Arch), x86_64.
 #
 #   scripts/build-release.sh <version>              construit, teste, empaquette
@@ -17,7 +17,7 @@
 #   landline-engine-<version>-x86_64.tar.zst
 #   landline-engine-<version>-x86_64.tar.zst.sha256
 #   SHA256SUMS   l'archive, plus system/landline-setup et engine/landline-le-params
-#                (chemins relatifs au dossier extrait), que l'installateur épingle
+#                (chemins relatifs au dossier extrait), que installer/install-engine.sh épingle
 #
 # Disposition de l'archive (voir docs/release.md) :
 #   landline-engine-<version>/

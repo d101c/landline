@@ -56,7 +56,7 @@ export const withIcon = Base => class extends Base {
     //   'messages'    messages and contacts are not on offer (the system's
     //                 OBEX service, or another computer reading them)
     //   'switches'    a sharing switch is still off on the iPhone
-    //   'engine'      the engine is older than the one this version installs
+    //   'engine'      the engine is older than the one this version was made for
     _attention() {
         const conn = this._conn ?? {};
         if (this._needsPermission())

@@ -3,6 +3,22 @@
 Ce qui change pour l'utilisateur, lot par lot. Le détail technique est dans les messages de commit et dans
 `docs/moteur-reconnexion.md`.
 
+## À venir — le moteur s'installe hors de l'extension
+
+- **L'extension n'installe plus le moteur.** Elle ne télécharge, n'installe, ne met à jour et ne retire
+  plus rien : le bouton « Install » de Réglages › Engine, « Update », « Use Previous Engine » et
+  « Uninstall the Engine… » disparaissent, avec l'étape du mot de passe de cette page
+  (`pkexec /bin/sh`). La page dit quel moteur est installé et s'il répond ; quand il manque ou qu'il est
+  plus ancien, elle montre les commandes à lancer soi-même, en texte sélectionnable.
+- **Deux façons d'installer le moteur**, toutes deux hors de l'extension : le paquet de la distribution
+  (Ubuntu, Fedora, Arch : moteur et extension ensemble, mis à jour avec le système) ou le script
+  `installer/install-engine.sh` (moteur dans le dossier personnel, x86_64), qui reprend les mêmes
+  étapes et les mêmes vérifications de sommes, avec `status`, `rollback` et `uninstall`.
+- **Le moteur est démarré et relancé par D-Bus** (gestionnaire systemd de la session), plus par
+  `systemctl`.
+- Inchangé : le parcours d'accueil garde sa fenêtre de mot de passe (`pkexec` sur l'assistant installé
+  chez root) et « Undo » dans Réglages ; « Copy Commands » du parcours et du menu.
+
 ## 0.2 — « Sobre et fiable » (17–18 novembre 2026)
 
 Installée sur la machine de développement ; pas envoyée sur EGO (la 0.1 y est en revue).

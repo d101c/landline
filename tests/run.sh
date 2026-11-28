@@ -21,9 +21,10 @@ rm -rf "$liens"
 run "client du moteur contre le faux moteur" tests/client.test.js
 run "icônes des applis contre un faux App Store local" tests/appIcons.test.js
 run "assistant système vu de l'extension" tests/setupHelper.test.js
-run "installation du moteur (règles pures)" tests/engineInstall.test.js
-run "installation du moteur dans un dossier temporaire" tests/engineInstaller.test.js
-run "vraie archive du moteur (dist/ ou \$LANDLINE_DIST), dossier temporaire" tests/engineRelease.test.js
+run "moteur installé ou non, et son unité systemd (dossier temporaire, faux bus)" tests/engineState.test.js
+echo "== installateur du moteur (HOME temporaire, faux systemd, faux sudo ; vraie archive si dist/ ou \$LANDLINE_DIST)"
+out=$(installer/tests/run.sh 2>&1) || status=1
+echo "$out" | grep -v '^  ok'
 echo "== fiche"
 # La description publiée est celle de metadata.json : elle doit rester celle
 # qui est rédigée et relue dans docs/ego/description.txt.
