@@ -1,6 +1,6 @@
 Name:           landline
 Version:        0.3.1
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        iPhone calls, messages and notifications on the GNOME desktop
 License:        GPL-2.0-or-later AND MIT
 URL:            https://github.com/d101c/landline
@@ -80,6 +80,9 @@ fi
 %{_datadir}/gnome-shell/extensions/landline@d101c.github.io/
 
 %changelog
+* Sun Nov 29 2026 Landline <landline@d101c.github.io> - 0.3.1-2
+- Extension 0.3: it no longer installs, updates or removes the engine.
+
 * Sun Nov 29 2026 Landline <landline@d101c.github.io> - 0.3.1-1
 - Engine 0.3.1, extension 0.2.1.
 - Setup on systems with a read-only /usr: the polkit action goes elsewhere and never stops the setup.
