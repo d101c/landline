@@ -15,12 +15,12 @@
 // copies have these very sums.
 
 export const ENGINE_RELEASE = Object.freeze({
-    version: '0.3.0',
+    version: '0.3.1',
     arch: 'x86_64',
-    url: 'https://github.com/d101c/landline/releases/download/engine-v0.3.0/landline-engine-0.3.0-x86_64.tar.zst',
-    // sha256sum of the published archive (6642026 bytes) and of the two
+    url: 'https://github.com/d101c/landline/releases/download/engine-v0.3.1/landline-engine-0.3.1-x86_64.tar.zst',
+    // sha256sum of the published archive (6643082 bytes) and of the two
     // files of it that the system step runs as root.
-    sha256: 'd1b0b997b979a5218559cd8f34ea211f084d79e9cf8e694c43168129478d02d7',
-    setupSha256: '4a65e24b2ebd4e59bd2c84a27164ab6b6aed480f18c19553bbd1ce7c5911e27e',
+    sha256: '394de17f2a4814575509450d00c03cfdc914f871ab65850c265c669753002f83',
+    setupSha256: 'ddbaf07a39da535b8a8ee53b1f426cfff85303cca70ab404a01f0313589d9b01',
     leParamsSha256: '0a09cb0f97c734ad0d1a151fc0aafd1abd93836d091c913ccf8c9cc8519d3719',
 });

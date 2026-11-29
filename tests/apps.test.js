@@ -40,6 +40,29 @@ for (const [body, kind] of [
 // --- routes
 const none = {apps: {}, handlers: {https: 'browser.desktop'}, web: true};
 check('every service has a name and its iOS bundles', Object.values(OFFICIAL_APPS).every(e => e.name && e.bundles.length > 0), true);
+// --- the list of services (#67): every entry holds what the code reads
+{
+    const entries = Object.entries(OFFICIAL_APPS);
+    const https = u => typeof u === 'string' && /^https:\/\/[a-z0-9.-]+\//.test(u);
+    check('at least 23 services', entries.length >= 23, true);
+    check('every service: a way to open it (an app or a web client)',
+        entries.filter(([, e]) => e.desktop.length === 0 && !e.web).map(([k]) => k), []);
+    check('every web client and download page is an https address',
+        entries.filter(([, e]) => (e.web && !https(e.web.home)) || (e.get && !https(e.get.url))).map(([k]) => k), []);
+    check('every desktop id ends with .desktop',
+        entries.filter(([, e]) => !Array.isArray(e.desktop) || e.desktop.some(id => !/^[\w.-]+\.desktop$/.test(id))).map(([k]) => k), []);
+    check('every bundle identifier looks like one',
+        entries.filter(([, e]) => e.bundles.some(b => !/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(b))).map(([k]) => k), []);
+    const all = entries.flatMap(([, e]) => e.bundles);
+    check('no bundle identifier is listed twice', all.length, new Set(all).size);
+    check('only the fields that are documented',
+        entries.filter(([, e]) => Object.keys(e).some(f => !['name', 'bundles', 'desktop', 'scheme', 'web', 'get'].includes(f))).map(([k]) => k), []);
+    check('Instagram: its web client', [appRoute('com.burbn.instagram', none).web, appRoute('com.burbn.instagram', none).home],
+        [true, 'https://www.instagram.com/direct/inbox/']);
+    check('Viber: no web client, its desktop app suggested', [appRoute('com.viber', none).missing, appRoute('com.viber', none).get?.name],
+        [true, 'Viber for Desktop']);
+    check('Element X is Element', appRoute('io.element.elementx', none).service, 'Element');
+}
 check('schemes asked about', schemes(), ['sgnl', 'tg', 'msteams', 'discord', 'slack', 'https']);
 check('Signal: nothing installed, no web client: missing, Signal Desktop suggested',
     [appRoute('org.whispersystems.signal', none).missing, appRoute('org.whispersystems.signal', none).get.name], [true, 'Signal Desktop']);

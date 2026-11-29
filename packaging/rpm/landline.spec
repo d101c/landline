@@ -1,6 +1,6 @@
 Name:           landline
-Version:        0.3.0
-Release:        3%{?dist}
+Version:        0.3.1
+Release:        1%{?dist}
 Summary:        iPhone calls, messages and notifications on the GNOME desktop
 License:        GPL-2.0-or-later AND MIT
 URL:            https://github.com/d101c/landline
@@ -80,6 +80,11 @@ fi
 %{_datadir}/gnome-shell/extensions/landline@d101c.github.io/
 
 %changelog
+* Sun Nov 29 2026 Landline <landline@d101c.github.io> - 0.3.1-1
+- Engine 0.3.1, extension 0.2.1.
+- Setup on systems with a read-only /usr: the polkit action goes elsewhere and never stops the setup.
+- Many more services handed over to their official app or website.
+
 * Fri Nov 27 2026 Landline <landline@d101c.github.io> - 0.3.0-3
 - Bluetooth is no longer restarted during install or removal (it crashed the
   session's sound service while a headset played); settings take effect at the next start.

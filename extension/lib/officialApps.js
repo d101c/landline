@@ -16,73 +16,10 @@
 // (extension.js gives the Shell's, the tests a fake one).
 
 import {replyLink} from './replyLinks.js';
+import {SERVICES} from './services.js';
 
-// One entry per service. desktop: the desktop file ids of its official app
-// (system package, Flatpak, Snap). scheme: the link scheme that app opens.
-// web: its official web client. get: where its official desktop app is
-// found, for a suggestion when it is missing.
-export const OFFICIAL_APPS = {
-    whatsapp: {
-        name: 'WhatsApp',
-        bundles: ['net.whatsapp.WhatsApp', 'net.whatsapp.WhatsAppSMB'],
-        // There is no official WhatsApp app for Linux: its web client is
-        // the way, never a third-party wrapper (#54).
-        desktop: [],
-        web: {name: 'WhatsApp Web', home: 'https://web.whatsapp.com/', conversation: true},
-        get: null,
-    },
-    signal: {
-        name: 'Signal',
-        bundles: ['org.whispersystems.signal'],
-        desktop: ['signal-desktop.desktop', 'org.signal.Signal.desktop', 'signal-desktop_signal-desktop.desktop',
-            'signal.desktop'],
-        scheme: 'sgnl',
-        web: null,
-        get: {name: 'Signal Desktop', url: 'https://signal.org/download/'},
-    },
-    telegram: {
-        name: 'Telegram',
-        bundles: ['ph.telegra.Telegraph'],
-        desktop: ['org.telegram.desktop.desktop', 'telegramdesktop.desktop', 'telegram-desktop.desktop',
-            'telegram-desktop_telegram-desktop.desktop'],
-        scheme: 'tg',
-        web: {name: 'Telegram Web', home: 'https://web.telegram.org/'},
-        get: {name: 'Telegram Desktop', url: 'https://desktop.telegram.org/'},
-    },
-    teams: {
-        name: 'Teams',
-        bundles: ['com.microsoft.skype.teams'],
-        desktop: ['com.microsoft.Teams.desktop', 'teams.desktop', 'teams-insiders.desktop'],
-        scheme: 'msteams',
-        web: {name: null, home: 'https://teams.microsoft.com/'},
-        // Microsoft no longer makes a Teams app for Linux: the web client is the way.
-        get: null,
-    },
-    discord: {
-        name: 'Discord',
-        bundles: ['com.hammerandchisel.discord'],
-        desktop: ['com.discordapp.Discord.desktop', 'discord.desktop', 'discord_discord.desktop'],
-        scheme: 'discord',
-        web: {name: null, home: 'https://discord.com/app'},
-        get: {name: 'Discord', url: 'https://discord.com/download'},
-    },
-    slack: {
-        name: 'Slack',
-        bundles: ['com.tinyspeck.chatlyio'],
-        desktop: ['com.slack.Slack.desktop', 'slack.desktop', 'slack_slack.desktop'],
-        scheme: 'slack',
-        web: {name: null, home: 'https://app.slack.com/client'},
-        get: {name: 'Slack', url: 'https://slack.com/downloads/linux'},
-    },
-    messenger: {
-        name: 'Messenger',
-        bundles: ['com.facebook.Messenger'],
-        // Meta no longer makes a desktop app: messenger.com is the way.
-        desktop: [],
-        web: {name: 'Messenger', home: 'https://www.messenger.com/'},
-        get: null,
-    },
-};
+// The list itself is data, in lib/services.js.
+export const OFFICIAL_APPS = SERVICES;
 
 // The key of OFFICIAL_APPS for an iOS bundle identifier, or null.
 export function serviceOf(bundleId) {

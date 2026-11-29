@@ -49,7 +49,7 @@
 # mais une étape d'activation a échoué ; 64 mauvais usage.
 set -euo pipefail
 
-VERSION=4
+VERSION=5
 # Le nom court : tout ce que l'assistant écrit sur le système en dérive.
 NAME=landline
 # Le nom des premières installations.
@@ -99,7 +99,14 @@ LE_HELPER_MARK=$LIBEXEC/$LE_HELPER_NAME.managed
 # Taille au-delà de laquelle une source n'est pas prise pour l'auxiliaire.
 LE_HELPER_MAX_BYTES=8388608
 POLICY_ID=io.github.d101c.$NAME
-POLICY=/usr/share/polkit-1/actions/$POLICY_ID.policy
+# La fiche polkit : dans /usr/share quand on peut y écrire. Sur un système à
+# /usr en lecture seule (Bazzite, Silverblue et les autres systèmes OSTree),
+# polkit la lit aussi dans /usr/local/share et dans /etc (polkit 124 et
+# suivants). POLICY est le premier de ces dossiers où l'on peut écrire ;
+# « revert » la retire des trois.
+POLICY_FILE=$POLICY_ID.policy
+POLICY_DIRS="/usr/share/polkit-1/actions /usr/local/share/polkit-1/actions /etc/polkit-1/actions"
+POLICY=/usr/share/polkit-1/actions/$POLICY_FILE
 
 # Ce qu'une installation sous l'ancien nom a pu laisser. La classe d'appareil
 # n'a existé que sous ce nom.
@@ -698,7 +705,52 @@ install_self() {
         say "copié : $src -> $SELF_INSTALLED"
     fi
 
-    write_file "$POLICY" 0644 < <(content_policy)
+    install_policy
+}
+
+# Le premier dossier de fiches polkit où l'on peut écrire, ou rien.
+policy_dir() {
+    local dir probe
+    for dir in $POLICY_DIRS; do
+        probe="$ROOT$dir"
+        while [ ! -e "$probe" ] && [ "$probe" != "$ROOT" ] && [ "$probe" != / ]; do probe="$(dirname "$probe")"; done
+        if [ -d "$probe" ] && [ -w "$probe" ] && ( : > "$probe/.$NAME-probe" ) 2>/dev/null; then
+            rm -f "$probe/.$NAME-probe"
+            printf '%s' "$dir"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# La fiche polkit donne son texte à la fenêtre du mot de passe. Sans elle
+# pkexec demande quand même, avec son texte général : ne pas pouvoir l'écrire
+# n'arrête donc jamais « apply ».
+install_policy() {
+    local dir other
+    if ! dir="$(policy_dir)"; then
+        note "aucun dossier de fiches polkit où écrire ($POLICY_DIRS) : la fenêtre du mot de passe gardera son texte général"
+        return 0
+    fi
+    if [ "$DRY" = 1 ]; then
+        say "écrirait : $dir/$POLICY_FILE (mode 0644)"
+        return 0
+    fi
+    if ! ( write_file "$dir/$POLICY_FILE" 0644 < <(content_policy) ); then
+        note "$dir/$POLICY_FILE n'a pas pu être écrit : la fenêtre du mot de passe gardera son texte général"
+        return 0
+    fi
+    CHANGED=1
+    # Hors de /usr/share, le dossier vient souvent d'être créé : polkit ne
+    # surveille que ceux qui existaient à son démarrage (constaté avec
+    # polkit 127), il faut donc le relancer pour qu'il lise la fiche.
+    if [ "$dir" != /usr/share/polkit-1/actions ]; then
+        sys_run systemctl try-restart polkit.service || note "polkit n'a pas été relancé : la fiche sera lue à son prochain démarrage"
+    fi
+    # Une fiche restée d'une installation précédente dans un autre de ces dossiers.
+    for other in $POLICY_DIRS; do
+        [ "$other" = "$dir" ] || [ ! -e "$ROOT$other/$POLICY_FILE" ] || remove_path "$other/$POLICY_FILE" marque || true
+    done
 }
 
 # La source de l'auxiliaire : uniquement à côté de l'assistant en cours, là
@@ -1026,7 +1078,9 @@ do_revert() {
     if [ "$PACKAGED" = 1 ]; then
         say "laissés : $SELF_INSTALLED et sa fiche polkit (fichiers du paquet)"
     else
-        remove_path "$POLICY" marque
+        for policy_dir_ in $POLICY_DIRS; do
+            remove_path "$policy_dir_/$POLICY_FILE" marque
+        done
         remove_path "$SELF_INSTALLED" marque
     fi
     remove_path "$OLD_POLICY" marque

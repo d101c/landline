@@ -729,6 +729,31 @@ if command -v systemd-analyze >/dev/null 2>&1; then
 else
     echo "  --   systemd-analyze absent : unités non vérifiées"
 fi
+# --- /usr en lecture seule (Bazzite, Silverblue, les systèmes OSTree) : #68 ---
+echo "== /usr en lecture seule : la fiche polkit va ailleurs, apply va au bout"
+new_root lecture-seule
+chmod 0555 "$R/usr/share/polkit-1/actions" "$R/usr/share/polkit-1" "$R/usr/share"
+rc=0; out="$(setup apply 2>&1)" || rc=$?
+check_eq "lecture seule : apply réussit" 0 "$rc"
+check_not "lecture seule : rien d'écrit dans /usr/share" test -e "$R/usr/share/polkit-1/actions/io.github.d101c.landline.policy"
+check "lecture seule : fiche dans /usr/local/share" cmp -s "$POLICY_SRC" "$R/usr/local/share/polkit-1/actions/io.github.d101c.landline.policy"
+check "lecture seule : l'ERTM est quand même réglé" test -f "$R/etc/systemd/system/landline-ertm.service"
+check "lecture seule : status prêt" python3 -c 'import json,sys; assert json.loads(sys.argv[1])["ready"] is True' "$(status)"
+rc=0; setup revert >/dev/null 2>&1 || rc=$?
+check_eq "lecture seule : revert réussit" 0 "$rc"
+check_not "lecture seule : revert retire la fiche de /usr/local/share" test -e "$R/usr/local/share/polkit-1/actions/io.github.d101c.landline.policy"
+chmod 0755 "$R/usr/share" "$R/usr/share/polkit-1" "$R/usr/share/polkit-1/actions"
+
+echo "== aucun dossier de fiches accessible : apply va au bout quand même"
+new_root sans-fiche
+mkdir -p "$R/usr/local/share" "$R/etc/polkit-1"
+chmod 0555 "$R/usr/share/polkit-1/actions" "$R/usr/share/polkit-1" "$R/usr/share" "$R/usr/local/share" "$R/etc/polkit-1"
+rc=0; out="$(setup apply 2>&1)" || rc=$?
+check_eq "sans fiche : apply réussit" 0 "$rc"
+check "sans fiche : c'est dit" grep -q "texte général" <<< "$out"
+check "sans fiche : status prêt" python3 -c 'import json,sys; assert json.loads(sys.argv[1])["ready"] is True' "$(status)"
+chmod 0755 "$R/usr/share" "$R/usr/share/polkit-1" "$R/usr/share/polkit-1/actions" "$R/usr/local/share" "$R/etc/polkit-1"
+
 echo
 echo "$pass réussis, $fail en échec"
 [ "$fail" -eq 0 ]
