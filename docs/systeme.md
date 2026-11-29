@@ -104,9 +104,9 @@ restent sur le système de l'utilisateur). Le préfixe vient d'une seule variabl
 
 **L'auxiliaire, pas à pas.** Sa source est cherchée **uniquement à côté de l'assistant lancé**, là
 où elle a la même provenance que lui : `landline-le-params` dans le même dossier (la copie de root
-`/usr/local/libexec/landline/`, ou la copie vérifiée du script de l'extension), `engine/landline-le-params`
+`/usr/local/libexec/landline/`, ou la copie vérifiée du script d'installation), `engine/landline-le-params`
 (ce que pose `scripts/install-local.sh` à côté de `~/.local/lib/landline/landline-setup`), puis, quand
-l'assistant est dans un dossier `system/`, `../landline-le-params` (le moteur installé en un clic :
+l'assistant est dans un dossier `system/`, `../landline-le-params` (le moteur installé par le script :
 `~/.local/lib/landline/engine/system/landline-setup` lancé par `sudo`). **Jamais** dans le dossier
 personnel de l'utilisateur qui a demandé les droits (`PKEXEC_UID`, `SUDO_UID`) : la copie de root lancée
 par `pkexec` donnerait sinon `cap_net_raw` à un fichier que cet utilisateur peut changer à volonté
@@ -218,7 +218,7 @@ une copie et l'installe lui-même ; un essai vérifie que les deux sont identiqu
 | Cas | Commande de l'extension | Fenêtre |
 |---|---|---|
 | Première fois, rien d'installé chez root | **aucune** : l'extension n'élève jamais un fichier modifiable par l'utilisateur. Le parcours montre la commande à lancer soi-même, `sudo ~/.local/lib/landline/landline-setup apply`, et avance seul quand c'est fait | celle de `sudo`, dans le terminal |
-| Première fois, moteur installé depuis Réglages › Engine | `pkexec /bin/sh -c '<script constant>' landline-bootstrap <setup> <auxiliaire>` (section 3 bis) : copie, vérifie les sommes écrites dans le script, lance la copie de root | message générique de `pkexec` pour `/bin/sh` |
+| Première fois, moteur installé par `installer/install-engine.sh` | **aucune** : c'est le script d'installation, dans le terminal, qui lance `sudo /bin/sh -c '<script constant>' landline-bootstrap <setup> <auxiliaire>` (section 3 bis) : copie, vérifie les sommes écrites dans le script, lance la copie de root | celle de `sudo`, dans le terminal |
 | Assistant déjà installé (après un premier `apply`, ou par un paquet) | `pkexec /usr/local/libexec/landline/landline-setup apply` | message propre |
 
 Le premier `apply` s'installe lui-même (copie root + fiche) : les fois suivantes, le message est propre.
@@ -226,10 +226,10 @@ Le premier `apply` s'installe lui-même (copie root + fiche) : les fois suivante
 
 **Pour l'extension** (`extension/lib/setupHelper.js`) : `pkexec` n'est lancé que sur
 `/usr/local/libexec/landline/landline-setup`, et seulement si ce fichier appartient à root et n'est
-inscriptible ni par le groupe ni par les autres ; ou, depuis Réglages › Engine, sur `/bin/sh` avec le
-script constant de la section 3 bis. L'assistant n'est pas dans l'archive de l'extension. `status` est
-lu sur la copie de root, à défaut sur `~/.local/lib/landline/engine/system/landline-setup` (moteur
-installé depuis les réglages) puis `~/.local/lib/landline/landline-setup` (installation à la main).
+inscriptible ni par le groupe ni par les autres. L'assistant n'est pas dans l'archive de l'extension.
+`status` est lu sur la copie de root, à défaut sur `~/.local/lib/landline/engine/system/landline-setup`
+(moteur installé par `installer/install-engine.sh`) puis `~/.local/lib/landline/landline-setup`
+(installation à la main).
 
 Pourquoi un emplacement root : ni polkit ni l'extension ne doivent élever un fichier que
 l'utilisateur (ou un programme à son nom) peut réécrire.
@@ -237,22 +237,22 @@ l'utilisateur (ou un programme à son nom) peut réécrire.
 Un paquet de distribution installerait directement les deux fichiers ; l'annotation devrait alors suivre
 le chemin choisi par le paquet.
 
-## 3 bis. Première fois depuis les réglages : le script racine constant (issue #21)
+## 3 bis. Première fois : le script racine constant du script d'installation (issue #21)
 
-Avant, la première fois (rien chez root), seule une commande `sudo` à copier dans un terminal était
-possible. Depuis Réglages › Engine (`docs/extension.md`, « Installer le moteur en un clic »), l'étape
-« Bluetooth settings » le fait avec la fenêtre de mot de passe du système, **sans jamais exécuter en
-root un fichier que l'utilisateur peut modifier** :
+La première fois (rien chez root), `installer/install-engine.sh` (`docs/extension.md`, « Le moteur
+s'installe hors de l'extension ») fait l'étape « Bluetooth settings » dans le terminal, avec `sudo`,
+**sans jamais exécuter en root un fichier que l'utilisateur peut modifier**. L'extension n'y prend
+aucune part :
 
 ```
-pkexec /bin/sh -c '<script>' landline-bootstrap \
+sudo /bin/sh -c '<script>' landline-bootstrap \
     ~/.local/lib/landline/engine/system/landline-setup \
     ~/.local/lib/landline/engine/landline-le-params
 ```
 
-- **Le script est une constante de la version de l'extension** (`bootstrapScript()` dans
-  `extension/lib/engineInstall.js`). Les deux SHA-256 attendus (`setupSha256`, `leParamsSha256` de
-  `extension/lib/engineRelease.js`) sont **écrits dans son texte**, pas passés en argument : un
+- **Le script est une constante du script d'installation** (`bootstrap_script()` dans
+  `installer/install-engine.sh`). Les deux SHA-256 attendus (`SETUP_SHA256`, `LE_PARAMS_SHA256`,
+  épinglés en tête du même fichier) sont **écrits dans son texte**, pas passés en argument : un
   argument que l'utilisateur pourrait changer ne vérifierait rien. Ses seuls arguments sont les deux
   chemins ; ils doivent être absolus, désigner des fichiers ordinaires, pas des liens.
 - Il **copie d'abord** les deux fichiers dans un dossier neuf de root (`mktemp -d /run/landline-setup.XXXXXX`,
@@ -264,24 +264,20 @@ pkexec /bin/sh -c '<script>' landline-bootstrap \
   `landline-le-params` **à côté de lui**, c'est-à-dire la copie vérifiée, qu'il pose avec `cap_net_raw`.
   Rien à changer dans `landline-setup` pour cela.
 - `trap … EXIT` retire le dossier de travail quoi qu'il arrive.
-- Codes : 0 fait, 2 partiel (de `apply`), 126/127 fenêtre fermée ou refus (de `pkexec`), 64 mauvais
-  arguments, 65 fichier manquant, 66 somme fausse, autre : échec.
-- **Annuler la fenêtre** : rien n'est lancé, rien n'est cassé ; l'étape propose de recommencer, de la
-  sauter (« Skip for Now ») ou la commande à la main. Le moteur marche sans ; seuls les iPhone qui ont
-  besoin de ces réglages ne se relient pas.
+- Codes : 0 fait, 2 partiel (de `apply`), 64 mauvais arguments, 65 fichier manquant, 66 somme fausse,
+  autre : échec (mot de passe refusé compris).
+- **Mot de passe refusé, ou `--no-system`** : rien n'est lancé, rien n'est cassé ; le script d'installation
+  sort avec le code 3 et dit de le relancer. Le moteur marche sans ; seuls les iPhone qui ont besoin de
+  ces réglages ne se relient pas.
 - Les fois suivantes, l'extension retrouve le cas habituel : `pkexec /usr/local/libexec/landline/landline-setup …`
-  sur la copie de root, avec le message propre de la fiche polkit. Avec le script constant, la fenêtre
-  affiche le message générique de `pkexec` pour `/bin/sh`.
+  sur la copie de root, avec le message propre de la fiche polkit.
 - Une installation faite à la main (`install-local.sh`, sans `VERSION` ni sommes épinglées) n'y a pas
-  droit : la page montre la commande `sudo …/landline-setup apply`, comme avant (chemin cité, précédé
-  d'un commentaire : il n'y a pas de somme épinglée pour la vérifier). Pour le moteur épinglé, la
-  commande à la main vérifie d'abord les deux fichiers : `printf '%s  %s\n' <somme> <landline-setup>
-  <somme> <landline-le-params> | sha256sum -c - && sudo <landline-setup> apply`, sur une seule ligne.
+  droit : `sudo ~/.local/lib/landline/landline-setup apply`, à lancer soi-même.
 
-Essai sans root : `tests/engineInstaller.test.js` joue le script avec `/bin/sh`, son dossier de
-travail déplacé de `/run` vers un dossier temporaire et un faux `landline-setup` ; il vérifie que
-`apply` part de la copie et voit l'auxiliaire copié, qu'un assistant ou un auxiliaire modifiés sont
-refusés sans rien lancer, et que le dossier de travail disparaît.
+Essai sans root : `installer/tests/run.sh` joue le script d'installation avec un faux `sudo`, le dossier
+de travail du script racine déplacé de `/run` vers un dossier temporaire et un faux `landline-setup` ;
+il vérifie que `apply` part de la copie et voit l'auxiliaire copié, qu'un assistant modifié est refusé
+sans rien lancer, et que le dossier de travail disparaît.
 
 ## 4. La manette Xbox et l'ERTM
 

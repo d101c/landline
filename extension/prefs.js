@@ -11,8 +11,7 @@ import Gtk from 'gi://Gtk';
 
 import {ExtensionPreferences, gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-import {buildEnginePage, engineNeedsAttention} from './lib/enginePage.js';
-import {enginePaths, probeEngine} from './lib/engineInstaller.js';
+import {buildEnginePage} from './lib/enginePage.js';
 import {stateSvg} from './lib/iconArt.js';
 import {phoneLinksState, stopPhoneLinks, usePhoneLinks} from './lib/phoneLinks.js';
 import {SetupHelper, rootHelper, runAsRoot} from './lib/setupHelper.js';
@@ -546,24 +545,20 @@ export default class PhonePreferences extends ExtensionPreferences {
 
         window.add(page);
 
-        // Install, update, go back or remove the engine. Shown first when
-        // the engine is missing or older than the one this version
-        // installs, or does not answer.
-        const paths = enginePaths();
-        const engine = buildEnginePage({window, settings, dir: this.dir, gettext: _, paths});
-        window.add(engine);
-        if (engineNeedsAttention(paths)) {
-            window.visible_page = engine;
-        } else {
-            let closed = false;
-            window.connect('close-request', () => {
-                closed = true;
-                return false;
-            });
-            probeEngine(paths.socket, 1500).then(answered => {
-                if (!answered && !closed && window.visible_page === page)
+        // Which engine is installed, and how to install it. Shown first when
+        // the engine is missing, older than the one this version was made
+        // for, or does not answer, unless another page was chosen meanwhile.
+        let looked = false;
+        const engine = buildEnginePage({
+            window, settings, dir: this.dir, gettext: _,
+            onLook: ({state, answers}) => {
+                if (looked)
+                    return;
+                looked = true;
+                if ((['absent', 'outdated'].includes(state) || !answers) && window.visible_page === page)
                     window.visible_page = engine;
-            });
-        }
+            },
+        });
+        window.add(engine);
     }
 }

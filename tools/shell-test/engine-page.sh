@@ -4,9 +4,9 @@
 #   SHOTS=/tmp/x tools/shell-test/engine-page.sh
 #
 # La fenêtre s'ouvre dans un mutter sans écran (--headless), sur un bus
-# D-Bus privé ; HOME et les dossiers XDG sont temporaires ; systemd et le
-# moteur sont des doublures (tools/shell-test/engine-page.js). Rien n'est
-# téléchargé ni installé.
+# D-Bus privé ; HOME et les dossiers XDG sont temporaires ; ce qui est
+# installé et ce que répond le moteur sont des doublures
+# (tools/shell-test/engine-page.js). Rien n'est téléchargé ni installé.
 set -u
 S="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$S/../.." && pwd)"
 SHOTS="${SHOTS:-$REPO/docs/captures}"

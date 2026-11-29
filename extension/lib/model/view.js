@@ -460,16 +460,15 @@ export const withView = Base => class extends Base {
         const _ = this._;
         switch (link) {
         case 'engine':
-            // Not installed: the way to install it comes first. Installed
-            // but silent: Phone Settings › Engine can update it, go back to
-            // the previous one, or show the steps by hand.
+            // Not installed: how to install it comes first. Installed but
+            // silent: Phone Settings › Engine says what is installed.
             if (this._engineInstall?.installed === false) {
                 return {
                     kind: 'problem',
                     problem: 'engine',
                     title: _('Landline needs its engine'),
-                    text: _('A small background service that talks to your iPhone. It installs in one click, from Phone Settings.'),
-                    action: {id: 'install-engine', label: _('Install the Engine…')},
+                    text: _('A small background service that talks to your iPhone. It is installed separately: Phone Settings shows how.'),
+                    action: {id: 'install-engine', label: _('How to Install…')},
                     secondary: {id: 'retry', label: _('Try Again')},
                 };
             }

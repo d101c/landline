@@ -886,72 +886,56 @@ Règles :
 - Échecs dits en clair (délai, refus, iPhone introuvable, tentative en cours), « Try Again » reprend à la
   recherche. Une demande de code arrivée hors parcours reste traitée par la pastille « Confirm link ».
 
-### Installer le moteur en un clic (Réglages › Engine)
+### Le moteur s'installe hors de l'extension (Réglages › Engine)
 
-Issues #20 et #21. Une page « Engine » dans les réglages (`lib/enginePage.js`), seule à télécharger ou
-écrire quoi que ce soit : tout se passe dans le processus des préférences, jamais dans celui du Shell.
-Elle s'ouvre d'elle-même quand le moteur manque, qu'il est plus ancien que celui que cette version
-installe, ou qu'il ne répond pas (essai du socket de 1,5 s à l'ouverture). Côté Shell, la carte
-« moteur absent » mène à cette page : « Install the Engine… » quand `~/.local/lib/landline/engine/landlined`
-n'existe pas (lu par `query_info_async`), « Engine Settings… » en second bouton sinon ; et le menu au
-repos dit « Update the Engine… » quand `engine/VERSION` est plus ancien que la version épinglée.
+L'extension ne télécharge, n'installe, ne met à jour et ne retire pas le moteur, et ne contient rien
+d'exécutable. Le moteur vient d'un paquet de distribution (`packaging/` : deb, rpm, Arch, moteur et
+extension ensemble) ou du script `installer/install-engine.sh`, que l'utilisateur lance dans un terminal
+(moteur dans le dossier personnel, x86_64). Ni l'un ni l'autre n'est dans l'archive de l'extension.
 
-**Ce qui est épinglé.** `lib/engineRelease.js`, seul endroit : version, URL de l'archive
-(`landline-engine-<v>-x86_64.tar.zst` des releases GitHub), SHA-256 de l'archive, de
-`system/landline-setup` et de `engine/landline-le-params`. Pas de manifeste distant : une nouvelle
-version du moteur, c'est une nouvelle version de l'extension. Épinglé : le moteur 0.2.0 (archive
-`scripts/build-release.sh`, `docs/release.md`). Des sommes à zéro (valeurs provisoires) font échouer
-toute vérification, et la page le dit (« This build of Landline has no engine release pinned yet »).
-`tests/engineRelease.test.js` installe la vraie archive (`dist/` ou `$LANDLINE_DIST`), servie en local,
-dans un HOME temporaire, et vérifie que les trois sommes épinglées sont les siennes ; sans archive il est
-sauté.
+**La page « Engine »** (`lib/enginePage.js`) lit et affiche, rien de plus :
 
-L'unité écrite garde `LD_LIBRARY_PATH=…/engine/lib`, comme `system/landline-engine.service` : inutile
-avec l'archive (RPATH `$ORIGIN/lib`), sans effet gênant, et un essai vérifie que les deux unités ont les
-mêmes directives.
+- quel moteur est installé (`lib/engineFiles.js`, `findEngine()` : `query_info_async` sur le démon,
+  `load_contents_async` sur son fichier `VERSION` ; celui du dossier personnel d'abord, puis celui d'un
+  paquet dans `/usr/libexec/landline` ou `/usr/lib/landline`) ;
+- s'il répond sur son socket et si un iPhone est relié (`lib/engineProbe.js`) ;
+- quand il manque ou qu'il est plus ancien que la version pour laquelle l'extension est faite
+  (`lib/engineRelease.js`, `ENGINE_VERSION`) : les commandes d'installation, en texte sélectionnable
+  (`INSTALL_COMMANDS` de `lib/engineState.js` : paquet Ubuntu, paquet Fedora, script). Aucun bouton ne
+  lance quoi que ce soit, la page ne touche pas au presse-papiers. Elle relit l'état quand la fenêtre
+  redevient active (retour du terminal).
 
-**Les étapes**, chacune une ligne avec son icône d'état (en attente, en cours, fait, échec, sautée) et,
-en haut, le dessin de l'étape en cours (`illustrations/engine-*.svg`, dessins à nous) :
+Son seul bouton, « Link My iPhone… » (moteur en marche, pas d'iPhone relié), lève la clé `tour-request` ;
+le Shell ouvre le parcours d'accueil dès que le moteur répond (30 s au plus).
 
-| Étape | Ce qui est fait | Échec : ce qui est dit, ce qui est proposé |
-|---|---|---|
-| Download | libsoup 3, vers `~/.cache/landline/<archive>.part` puis renommé ; somme calculée au fil de l'eau ; barre de progression ; une copie complète d'un essai précédent est reprise si sa somme est la bonne | « The download did not work » : Try Again, Show Steps by Hand |
-| Check | SHA-256 de l'archive contre la valeur épinglée ; une archive fausse est supprimée | « This download can’t be trusted » : Try Again (télécharge à nouveau), Show Steps by Hand |
-| Install | libgnome-autoar (tar.zst) dans `~/.local/lib/landline/.staging`, contenu vérifié (démon exécutable, `VERSION` = version épinglée, `landline-setup` et `landline-le-params` aux sommes épinglées), assemblé en `engine.new` (`engine/` + `system/`), puis bascule : `engine` → `engine.old` (un seul ancien gardé), `engine.new` → `engine` ; si le moteur en place est déjà la version épinglée (Reinstall, nouvel essai après un échec postérieur à la bascule), il est remplacé et `engine.old`, le vrai précédent, reste tel quel ; écrit `~/.config/systemd/user/landline-engine.service` et `obex.service.d/landline.conf` | « could not be unpacked / copied / is not an engine » ; rien n'est basculé avant que tout soit vérifié : Try Again (reprend à la vérification), Show Steps by Hand |
-| Start | API D-Bus de systemd sur le bus de session : `Reload`, `EnableUnitFiles`, `ResetFailedUnit`, puis `MainPID`, `ExecMainStartTimestampMonotonic` de l'unité lus, `RestartUnit` ; ensuite, chaque seconde, 20 s au plus : l'unité doit être `active` avec un `MainPID` **et** une heure de démarrage différents de ceux d'avant (`RestartUnit` rend la main dès le travail mis en file, et l'ancien moteur répond encore), puis `protocol_info` sur le socket, puis le même processus toujours là | « The new engine does not answer » : **Use Previous Engine** (si `engine.old` existe), Try Again, Show Steps by Hand (les commandes de retour arrière) |
-| Bluetooth settings | `landline-setup status` (sans droits) ; déjà bon : étape cochée « Already right » ; sinon « Continue… » lance le script racine constant (`docs/systeme.md` §3 bis) | fenêtre du mot de passe fermée : « No password, nothing changed », Continue… de nouveau, **Skip for Now**, ou la commande à la main : `printf … | sha256sum -c - && sudo …/engine/system/landline-setup apply` (les deux fichiers vérifiés contre les sommes épinglées avant `sudo`, chemins passés par `GLib.shell_quote`) ; pour un moteur posé par `install-local.sh`, `sudo ~/.local/lib/landline/landline-setup apply` précédé d'un commentaire (pas de somme épinglée) ; le reste marche sans |
-| Link your iPhone | « Link My iPhone… » lève la clé `tour-request` ; le Shell ouvre le parcours d'accueil dès que le moteur répond (30 s au plus) et ferme la fenêtre des réglages | — |
+Elle s'ouvre d'elle-même quand le moteur manque, qu'il est plus ancien, ou qu'il ne répond pas. Côté
+Shell, la carte « moteur absent » mène à cette page : « How to Install… » quand aucun moteur n'est
+installé, « Engine Settings… » en second bouton sinon ; et le menu au repos dit « Update the Engine… »
+quand `engine/VERSION` est plus ancien que `ENGINE_VERSION`.
 
-**État au repos** (`classify()`, `lib/engineInstall.js`) : rien → « Install » ; moteur sans `VERSION`
-(posé par `scripts/install-local.sh`) → « An engine is already here », « Replace » après une question
-(l'actuel devient `engine.old`) ; version plus ancienne → « Update » ; la même → « Reinstall » ; plus
-récente → rien ; moteur absent mais `engine.old` présent (bascule interrompue) → « Put Back ».
-« Use Previous Engine » reste offert tant que `engine.old` existe.
+**États** (`engineState()`, `lib/engineState.js`) : `absent` ; `system` (moteur d'un paquet : mis à jour
+avec le système, jamais « outdated » d'ici) ; `manual` (dossier personnel, sans `VERSION` : compilé à la
+main) ; `outdated`, `current`, `newer` ; `unknown` (`VERSION` illisible).
 
-**Une chose à la fois.** Pendant une installation, l'étape du mot de passe, un retour arrière ou une
-désinstallation, « Uninstall the Engine… » et les boutons sont grisés (seul Cancel d'une installation
-reste), et `EngineInstaller.run()`, `rollback()` et `uninstall()` refusent eux-mêmes (`busy`).
+**Démarrer le moteur installé** passe par D-Bus, sans processus : `lib/systemd.js` appelle `StartUnit`
+(une fois quand le socket ne répond plus) et `RestartUnit` (« Fix It ») de
+`org.freedesktop.systemd1.Manager` sur le bus de session, puis attend le signal `JobRemoved` du travail
+mis en file (30 s au plus). Une unité absente (pas de moteur installé) rend simplement « faux » : rien
+n'est écrit au journal.
 
-**Désinstaller** (« Uninstall the Engine… », avec confirmation) : `StopUnit`, `DisableUnitFiles`, retire
-`engine`, `engine.old`, `engine.new`, `.staging`, `~/.local/lib/landline/landline-setup`, l'unité, le
-complément obex, l'archive en cache, puis `Reload`. Les données du moteur (appairage, réglages,
-messages gardés) restent. Si l'assistant de root est en place, une seconde réponse « Uninstall and Undo
-Bluetooth Changes… » lance d'abord `pkexec /usr/local/libexec/landline/landline-setup revert`.
-
-**Pour EGO.** Aucun processus lancé pour installer : réseau (libsoup), décompression (autoar), écritures
-(Gio) et systemd (D-Bus) depuis la fenêtre des préférences. Les deux seuls `pkexec` de la page : le
-script constant (`pkexec /bin/sh -c '<script>' landline-bootstrap <deux chemins>`) et le `revert` sur la
-copie de root. `shexli` sur l'archive : rien de nouveau (EGO-A-005 et EGO-M-004, déjà connus).
-
-**Code.** `lib/engineInstall.js` (règles pures : classement, machine à états des étapes, remèdes,
-textes de l'unité et du complément, script racine, commandes à la main), `lib/engineInstaller.js`
-(téléchargement, vérification, extraction, bascule, retour arrière, désinstallation, sonde du socket ;
-systemd derrière l'interface `SystemdUser`), `lib/enginePage.js` (la page). Le statut de l'assistant est
-lu d'abord sur `engine/system/landline-setup`, puis sur `~/.local/lib/landline/landline-setup`
-(installation à la main) : `names.js`, `LOCAL_HELPERS`.
+**Le script d'installation** (`installer/install-engine.sh`) reprend ce que faisait la page : archive
+épinglée dans le script (version, adresse, SHA-256 de l'archive, de `system/landline-setup` et de
+`engine/landline-le-params`), téléchargement par `curl`, vérification, extraction dans
+`~/.local/lib/landline/.staging`, contenu vérifié, bascule (`engine` → `engine.old`, `engine.new` →
+`engine`), unité et complément obex copiés depuis l'archive, `systemctl --user daemon-reload`, `enable`,
+`restart`, attente du socket du nouveau processus (20 s), puis les réglages Bluetooth avec `sudo`
+(`docs/systeme.md` §3 bis). Commandes : `install` (`--no-system`, `--replace`, `--reinstall`), `status`,
+`rollback`, `uninstall` (`--system`). Le numéro de version du script et `ENGINE_VERSION` de l'extension
+doivent être les mêmes : deux essais le vérifient.
 
 Captures sans rien installer : `tools/shell-test/engine-page.sh` (mutter sans écran, HOME temporaire,
-systemd et moteur en doublures) écrit `docs/captures/engine-*.png`.
+état du moteur en doublure) écrit `docs/captures/engine-*.png` et vérifie que la page n'a ni bouton qui
+lance quelque chose ni commande hors du texte sélectionnable.
 
 ### Messages et contacts non proposés (OBEX injoignable)
 
@@ -1195,18 +1179,20 @@ contrôle d'appel est actif.
 tests/run.sh        # modèle (928 vérifications), applis officielles et liens tel: (88), liens tel:
                     # écrits pour de vrai dans un HOME/XDG temporaire (15), client contre le faux
                     # moteur (101), icônes des applis contre un faux App Store local (39),
-                    # assistant (24), installation du moteur : règles (59) et essai dans un
-                    # dossier temporaire (82)
+                    # assistant (24), état du moteur et unité systemd (34), script
+                    # d'installation du moteur (68, 72 avec l'archive réelle)
 ```
 
-`tests/engineInstaller.test.js` installe pour de vrai, mais dans un HOME, un `~/.config`, un `~/.cache`
-et un dossier d'exécution temporaires : une archive factice (`tar --zstd`) servie par
-`python3 -m http.server` sur 127.0.0.1, systemd en doublure (le vrai n'est jamais appelé), le moteur qui
-répond en doublure ou `tools/faux-moteur.py`. Il couvre la somme fausse, le réseau coupé, la première
-installation, la mise à jour, le moteur muet puis le retour arrière, la reprise après un refus de
-systemd, l'installation à la main reconnue, la bascule interrompue, une archive qui n'est pas un moteur
-ou dont l'assistant n'est pas le bon, la désinstallation, et le script racine joué avec `/bin/sh` (sans
-`pkexec`, dossier de travail déplacé hors de `/run`) : bons fichiers, assistant ou auxiliaire modifiés,
+`installer/tests/run.sh` (lancé aussi par `tests/run.sh`) joue `installer/install-engine.sh` pour de
+vrai, mais dans un HOME temporaire : une archive factice (`tar --zstd`) lue par une adresse `file://`,
+une copie du script où cette archive est épinglée, systemd et sudo en doublures qui notent les appels (les
+vrais ne sont jamais joints). Il couvre la première installation, une seconde passe qui ne relance rien,
+`--no-system`, un assistant modifié après l'installation (refusé par le script racine), une archive
+fausse, un assistant qui n'est pas le bon, la mise à jour et le retour arrière, le moteur muet, le
+moteur posé à la main (`--replace`), le moteur d'un paquet, la désinstallation, et, quand l'archive
+réelle est là (`dist/` ou `$LANDLINE_DIST`), son installation avec les sommes réellement épinglées.
+`tests/engineState.test.js` couvre ce que l'extension sait du moteur (dossier temporaire) et les appels
+à systemd (faux bus).
 mauvais arguments, lien symbolique.
 
 ### Shell de test, isolé de la session
@@ -1300,18 +1286,18 @@ faux moteur. Les essais passent par le Shell isolé.
 - Icônes des applis (réglage `show-app-icons`, vrai par défaut) : depuis le Shell, une requête par appli
   à `itunes.apple.com/lookup` (l'identifiant de l'appli et le pays) puis l'image sur `*.mzstatic.com`,
   gardée dans `~/.cache/landline/app-icons`.
-- `systemctl --user start|restart landline-engine.service`, « Open in … » (appli officielle ou client
-  web, sur un clic), et NetworkManager pour la connexion de l'iPhone ;
+- `StartUnit` et `RestartUnit` de systemd (D-Bus, bus de session) pour `landline-engine.service`,
+  « Open in … » (appli officielle ou client web, sur un clic), et NetworkManager pour la connexion de
+  l'iPhone ;
 - liens tel: (#50) : fichier `~/.local/share/applications/landline-phone-links.desktop` et défauts
   `tel:`/`callto:` écrits par Phone Settings (ou par le Shell sur « Use Landline » de la proposition
   unique du menu, seulement quand aucune appli ne les a), objet D-Bus exporté sur la connexion du Shell tant que
   l'option est allumée. Déclaré dans `docs/ego/description.txt` (repris dans `metadata.json`).
-- Réglages › Engine : téléchargement (libsoup) de l'archive épinglée depuis GitHub, sur un clic ;
-  écritures dans `~/.local/lib/landline`, `~/.cache/landline` et `~/.config/systemd/user` ; systemd par
-  D-Bus ; `pkexec /bin/sh -c '<script constant>'` pour les réglages système ; le presse-papiers (GTK)
-  écrit par « Copy Commands » de cette page.
+- Réglages › Engine : lecture seule (fichiers du moteur, socket) et commandes d'installation en texte ;
+  rien n'est téléchargé, écrit ni lancé depuis cette page.
 
-Signalements restants de `shexli` sur l'archive : EGO-A-005 (ce presse-papiers, à déclarer) et
+Signalements restants de `shexli` sur l'archive : EGO-A-005 (le presse-papiers du Shell, déclaré),
+EGO-L-003 (le signal `destroy` de l'indicateur) et
 EGO-M-004 (faux positif connu : shexli 0.2.1 ne connaît pas la version 51).
 
 ## 4. Ce qui a été vérifié, et comment

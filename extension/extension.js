@@ -11,12 +11,13 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {AppIcons, countryFromLocale} from './lib/appIcons.js';
 import {EngineClient, defaultSocketPath} from './lib/engineClient.js';
-import {LAYOUT, shellEngineState} from './lib/engineInstall.js';
-import {ENGINE_RELEASE} from './lib/engineRelease.js';
+import {findEngine} from './lib/engineFiles.js';
+import {ENGINE_VERSION} from './lib/engineRelease.js';
+import {engineState} from './lib/engineState.js';
 import {Illustrations} from './lib/illustrations.js';
 import {Indicator} from './lib/indicator.js';
 import {Model, STARTUP_COMMANDS} from './lib/model.js';
-import {ENGINE_UNIT, LOG_PREFIX, SYSTEM_DAEMON, SYSTEM_ENGINE_DIRS} from './lib/names.js';
+import {ENGINE_UNIT, LOG_PREFIX} from './lib/names.js';
 import {bilingual, phoneLanguage} from './lib/phoneLabels.js';
 import {Hotspot, NetworkManagerBackend} from './lib/hotspot.js';
 import {QuietWatch} from './lib/quiet.js';
@@ -25,15 +26,13 @@ import {INTERFACE_XML, MAX_LINK, OBJECT_PATH, PhoneLinkGate} from './lib/telLink
 import {phoneLinksState, usePhoneLinks} from './lib/phoneLinks.js';
 import {SetupDialog} from './lib/setup.js';
 import {SetupHelper} from './lib/setupHelper.js';
-import {run} from './lib/subprocess.js';
+import {restartUnit, startUnit} from './lib/systemd.js';
 
 const SETUP_POLL_MS = 2000;
 // "Link My iPhone…" in Phone Settings: how long the Shell waits for the
-// engine it just installed before giving up on opening the tour.
+// engine to answer before giving up on opening the tour.
 const TOUR_REQUEST_MS = 30000;
 
-Gio._promisify(Gio.File.prototype, 'load_contents_async');
-Gio._promisify(Gio.File.prototype, 'query_info_async');
 Gio._promisify(Gio.AppInfo, 'get_default_for_uri_scheme_async', 'get_default_for_uri_scheme_finish');
 
 // After the installed apps or the default apps changed, look again once
@@ -525,44 +524,14 @@ export default class PhoneExtension extends Extension {
             this._tourWanted = wanted;
     }
 
-    // Whether the engine is installed in the home folder, and its version
-    // (engine/VERSION, absent from an install made by hand). Read without
-    // blocking, at enable() and each time the engine comes or goes.
+    // Whether an engine is installed, and whether it is older than the one
+    // this extension was made for. Read without blocking, at enable() and
+    // each time the engine comes or goes.
     async _readEngineInstall() {
         const cancellable = this._cancellable;
-        const dir = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_home_dir(), ...LAYOUT.base, LAYOUT.engine]));
-        let present = false;
-        try {
-            await dir.get_child(LAYOUT.daemon).query_info_async('standard::type',
-                Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, cancellable);
-            present = true;
-        } catch (e) {
-            present = false;
-        }
-        let version = null;
-        if (present) {
-            try {
-                const [bytes] = await dir.get_child(LAYOUT.versionFile).load_contents_async(cancellable);
-                version = new TextDecoder().decode(bytes).trim();
-            } catch (e) {
-                version = null;
-            }
-        } else {
-            // The engine of a distribution package: there, and never
-            // "outdated" from here (its updates come with the system's).
-            for (const system of SYSTEM_ENGINE_DIRS) {
-                try {
-                    await Gio.File.new_for_path(`${system}/${SYSTEM_DAEMON}`).query_info_async('standard::type',
-                        Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, cancellable);
-                    present = true;
-                    break;
-                } catch (e) {
-                    // not this one
-                }
-            }
-        }
+        const found = await findEngine(cancellable);
         if (!cancellable?.is_cancelled())
-            this._model?.setEngineInstall(shellEngineState(version, present, ENGINE_RELEASE));
+            this._model?.setEngineInstall(engineState(found, ENGINE_VERSION));
     }
 
     _onForgetRequest() {
@@ -632,13 +601,7 @@ export default class PhoneExtension extends Extension {
 
     async _startEngine() {
         const cancellable = this._cancellable;
-        let started = false;
-        try {
-            const {exited, status} = await run(['systemctl', '--user', 'start', ENGINE_UNIT], cancellable);
-            started = exited && status === 0;
-        } catch (e) {
-            started = false;
-        }
+        const started = await startUnit(ENGINE_UNIT, cancellable);
         if (cancellable.is_cancelled() || !this._client)
             return;
         if (!started) {
@@ -669,13 +632,7 @@ export default class PhoneExtension extends Extension {
         this._indicator?.menu.close();
         this._model.fixStarted();
         const cancellable = this._cancellable;
-        let restarted = false;
-        try {
-            const {exited, status} = await run(['systemctl', '--user', 'restart', ENGINE_UNIT], cancellable);
-            restarted = exited && status === 0;
-        } catch (e) {
-            restarted = false;
-        }
+        const restarted = await restartUnit(ENGINE_UNIT, cancellable);
         if (cancellable.is_cancelled() || !this._client)
             return;
         this._restarting = false;
@@ -829,7 +786,8 @@ export default class PhoneExtension extends Extension {
         case 'settings':
         case 'install-engine':
             // Phone Settings opens on its Engine page by itself when the
-            // engine is missing or older than the one it installs.
+            // engine is missing or older than the one this extension was
+            // made for.
             this._indicator?.menu.close();
             this.openPreferences();
             break;

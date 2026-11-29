@@ -1,7 +1,7 @@
 # Archive portable du moteur
 
 Une seule compilation du moteur, qui tourne sur tout bureau GNOME récent (Ubuntu, Debian, Fedora, Arch),
-x86_64. C'est elle que l'installateur de l'extension télécharge (issue #10) ; elle remplace la compilation
+x86_64. C'est elle que `installer/install-engine.sh` télécharge (issue #10) ; elle remplace la compilation
 locale (`scripts/build-engine.sh` puis `scripts/install-local.sh`), qui reste le chemin du développement.
 Suivi : issue #19.
 
@@ -29,7 +29,7 @@ Sortie, dans `dist/` (ignoré par git) :
 |---|---|
 | `landline-engine-<version>-x86_64.tar.zst` | l'archive |
 | `landline-engine-<version>-x86_64.tar.zst.sha256` | sa somme, au format de `sha256sum` |
-| `SHA256SUMS` | l'archive, plus `landline-engine-<version>/system/landline-setup` et `landline-engine-<version>/engine/landline-le-params`, chemins relatifs au dossier où l'archive est extraite : l'installateur de l'extension épingle ces deux sommes, parce que ce sont les deux fichiers qui reçoivent des droits (root, `cap_net_raw`) |
+| `SHA256SUMS` | l'archive, plus `landline-engine-<version>/system/landline-setup` et `landline-engine-<version>/engine/landline-le-params`, chemins relatifs au dossier où l'archive est extraite : `installer/install-engine.sh` épingle ces deux sommes, parce que ce sont les deux fichiers qui reçoivent des droits (root, `cap_net_raw`) |
 
 `sha256sum -c SHA256SUMS`, lancé dans le dossier qui contient l'archive et son contenu extrait, vérifie les
 trois.

@@ -23,9 +23,9 @@ The screenshots use made-up data.
 - **The extension** (`extension/`) is the interface: the indicator, the cards, the setup dialog, the
   settings window. It is written in GJS and published on extensions.gnome.org.
 - **The engine** (`engine/`) does the Bluetooth work. It is a small C++ service (`landlined`) that runs
-  in your session and talks to BlueZ; the extension talks to it through a Unix socket. It is not part
-  of the extension's package: the extension downloads the release it was made for when you click
-  Install (below). A command-line tool, `landlinectl`, comes with it for diagnostics.
+  in your session and talks to BlueZ; the extension talks to it through a Unix socket. It is a separate
+  program, installed separately: the extension never downloads, installs, updates or removes it. A
+  command-line tool, `landlinectl`, comes with it for diagnostics.
 
 ## Requirements
 
@@ -34,13 +34,62 @@ The screenshots use made-up data.
   supports both Bluetooth Classic and Low Energy
 - PipeWire with WirePlumber (for the call sound)
 - systemd (the engine runs as a user service)
-- for the one-click install: an x86_64 computer, and libgnome-autoar's introspection data
-  (`gir1.2-gnomeautoar-0.1` on Debian and Ubuntu, installed with Files)
+- for the installer script: an x86_64 computer, with `curl` and `zstd`
 - an iPhone; development was done with iOS 26
 
 ## Install
 
-1. **Install the extension**, from extensions.gnome.org once it is published there, or from this
+There are two ways. Both are run in a terminal, by you; when the engine is missing, Phone Settings ›
+Engine shows the same commands as text and runs nothing itself.
+
+### With your system's packages
+
+The package holds the engine and the extension together, sets the Bluetooth settings an iPhone needs
+(below), and is updated with the rest of the system.
+
+Ubuntu:
+
+```sh
+sudo add-apt-repository ppa:d101c101d/landline
+sudo apt install landline
+```
+
+Fedora:
+
+```sh
+sudo dnf copr enable d101c/landline
+sudo dnf install landline
+```
+
+Arch: `packaging/arch/PKGBUILD` builds the same package.
+
+Then restart the computer: the extension is turned on at your next login.
+
+### On any other system: the installer script, then the extension
+
+1. **Install the engine** (x86_64):
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/d101c/landline/main/installer/install-engine.sh | bash
+   ```
+
+   or, from a copy of this repository, `installer/install-engine.sh`. It says what it does, step by
+   step:
+
+   | Step | What happens |
+   |---|---|
+   | Download | the engine release pinned in the script, from GitHub |
+   | Check | its SHA-256 must match the one written in the script; otherwise it is thrown away |
+   | Install | unpacked into `~/.local/lib/landline/engine`; the engine you had stays beside it |
+   | Start | the user service is written, enabled and started; the script waits for the engine's socket |
+   | Bluetooth settings | only if this computer needs them: your administrator password (sudo), once |
+
+   No root for the engine itself: it lives in your home folder and runs as a user service. Run the
+   same command again to update. Other commands of the script: `status`, `rollback` (back to the
+   engine you had before the last update), `uninstall`; `--no-system` never asks for the password.
+   Piped from `curl`, they go after `bash -s --`, as in `… | bash -s -- status`.
+
+2. **Install the extension**, from extensions.gnome.org once it is published there, or from this
    repository:
 
    ```sh
@@ -51,30 +100,11 @@ The screenshots use made-up data.
    Log out and back in (on Wayland the Shell only discovers a new extension at startup), then turn it
    on in the Extensions app, or with `gnome-extensions enable landline@d101c.github.io`.
 
-2. **Click Install.** The phone glyph in the top bar says *Landline needs its engine*; click
-   **Install the Engine…**. Phone Settings opens on its Engine page: click **Install** and watch the
-   steps tick by, each with a small picture:
+When a later version of the extension is made for a newer engine, the menu says so with **Update the
+Engine…**, which opens the same page of Phone Settings: update the package, or run the installer
+script again.
 
-   | Step | What happens |
-   |---|---|
-   | Download | the engine release this version of the extension was made for, from GitHub (x86_64) |
-   | Check | its SHA-256 must match the one written in the extension; otherwise it is thrown away |
-   | Install | unpacked into `~/.local/lib/landline/engine`; the engine you had stays beside it |
-   | Start | the user service is written, enabled and started; the page waits for the engine to answer |
-   | Bluetooth settings | only if this computer needs them: your administrator password, once |
-   | Link your iPhone | **Link My iPhone…** opens the guided pairing in the top bar |
-
-   No terminal and no root for the engine itself: it lives in your home folder and runs as a user
-   service.
-
-3. **If a step fails**, the page says what happened in one sentence and offers a way on: **Try Again**,
-   **Use Previous Engine** (when the new one does not answer), **Skip for Now** (the Bluetooth
-   settings can wait), or **Show Steps by Hand**, the same steps as commands to copy into a terminal.
-
-When a later version of the extension brings a newer engine, the menu offers **Update the Engine…**;
-the previous engine is kept, and Phone Settings › Engine can go back to it.
-
-What the Install button puts where:
+What the installer script puts where:
 
 | Where | What |
 |---|---|
@@ -83,22 +113,26 @@ What the Install button puts where:
 | `~/.config/systemd/user/landline-engine.service` | the user service |
 | `~/.config/systemd/user/obex.service.d/landline.conf` | restarts BlueZ's `obexd` if it stops in error at login |
 
+A distribution package puts the engine in `/usr/libexec/landline` (`/usr/lib/landline` on Arch) and
+the user service in `/usr/lib/systemd/user`.
+
 ### Bluetooth settings an iPhone needs
 
-Two system settings must be in place before pairing. Many systems already have them, and then the
-step is ticked by itself.
+Two system settings must be in place before pairing. Many systems already have them, and then
+nothing is asked.
 
 - **BlueZ experimental mode**, only with BlueZ older than 5.88: without it there is no Bluetooth LE
   link to the iPhone, so no notifications.
 - **L2CAP ERTM enabled**: some systems turn it off (an old workaround for Xbox controllers). Without it
   messages and contacts cannot be read.
 
-The password step copies the setup helper and the `landline-le-params` helper to
-`/usr/local/libexec/landline/` after checking their SHA-256 against the values written in the
-extension, then runs that root-owned copy. It writes a systemd drop-in for `bluetooth.service` (only
-if experimental mode is needed), a small unit that keeps ERTM enabled and a polkit action, and restarts
-Bluetooth only if experimental mode has to be turned on (Bluetooth keyboards, mice and headsets drop
-for a few seconds). By hand, without changing anything first:
+A distribution package sets them when it is installed. The installer script does it in its last step:
+as root, it copies the setup helper and the `landline-le-params` helper out of your home folder,
+checks the SHA-256 of the copies against the values written in the script, and only then runs that
+copy, which installs itself in `/usr/local/libexec/landline/`. The helper writes a systemd drop-in for
+`bluetooth.service` (only if experimental mode is needed), a small unit that keeps ERTM enabled and a
+polkit action, and restarts Bluetooth only if experimental mode has to be turned on (Bluetooth
+keyboards, mice and headsets drop for a few seconds). By hand, without changing anything first:
 
 ```sh
 ~/.local/lib/landline/engine/system/landline-setup status
@@ -130,9 +164,9 @@ scripts/install-local.sh       # installs engine and extension for your user, no
 
 The first configuration downloads nlohmann/json and GoogleTest. `install-local.sh --dry-run` prints
 what would be done without doing it; it puts the setup helper in `~/.local/lib/landline/landline-setup`
-(run `sudo ~/.local/lib/landline/landline-setup apply` once). Phone Settings › Engine recognizes an
-engine installed this way and never replaces it without asking. The scripts print their messages in
-French.
+(run `sudo ~/.local/lib/landline/landline-setup apply` once). The installer script recognizes an
+engine installed this way and never replaces it unless asked to (`--replace`). These scripts print
+their messages in French.
 
 ## Link your iPhone
 
@@ -150,9 +184,18 @@ After that the iPhone links by itself whenever it is in range.
 
 ## Uninstall
 
-Phone Settings › Engine › **Uninstall the Engine…** stops the service and removes the engine and the
-files written for it; its second answer also undoes the Bluetooth settings (password). Your pairing
-and settings are kept. Then remove the extension in the Extensions app.
+Installed with a package: remove the package (`sudo apt remove landline`, `sudo dnf remove landline`);
+it puts the Bluetooth settings back.
+
+Installed with the installer script:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/d101c/landline/main/installer/install-engine.sh | bash -s -- uninstall --system
+```
+
+stops the service and removes the engine and the files written for it; `--system` also undoes the
+Bluetooth settings (password). Your pairing and settings are kept. Then remove the extension in the
+Extensions app.
 
 From a source install:
 
@@ -179,7 +222,8 @@ On the iPhone: Settings › Bluetooth › ⓘ next to the computer › Forget Th
 ## Development
 
 ```sh
-tests/run.sh                # state model and engine client, against a fake engine
+tests/run.sh                # state model, engine client and the installer script, against stand-ins
+installer/tests/run.sh      # the installer script alone, in a temporary home folder
 system/tests/run.sh         # the system setup helper, in fake roots
 system/tests/install.sh     # install and uninstall scripts, in a fake home
 scripts/build-engine.sh     # engine build and unit tests
@@ -190,8 +234,8 @@ Design notes are in `docs/` (in French).
 
 ## Licence
 
-- The extension (`extension/`), the system helper (`system/`) and the scripts are under
-  GPL-2.0-or-later: see `extension/LICENSE`.
+- The extension (`extension/`), the system helper (`system/`), the installer (`installer/`) and the
+  scripts are under GPL-2.0-or-later: see `extension/LICENSE`.
 - The engine (`engine/`) is derived from [Tether](https://github.com/zackb/tether) by Zack Bartel and
   stays under the MIT licence: see `engine/LICENSE` and `NOTICE.md`.
 
