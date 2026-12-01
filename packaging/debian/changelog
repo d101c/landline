@@ -1,3 +1,12 @@
+landline (0.3.1-3) unstable; urgency=medium
+
+  * Extension 0.3.1: the repair of a broken pairing is no longer preceded by
+    the optional "Keep the link steady" step once it was left; no mark blinks
+    on the icon while the links keep dropping; nothing moves again in the top
+    bar when Do Not Disturb ends.
+
+ -- Landline <landline@d101c.github.io>  Tue, 01 Dec 2026 15:00:00 +0100
+
 landline (0.3.1-2) unstable; urgency=medium
 
   * Extension 0.3: it no longer installs, updates or removes the engine and

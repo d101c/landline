@@ -1,6 +1,6 @@
 Name:           landline
 Version:        0.3.1
-Release:        2%{?dist}
+Release:        3%{?dist}
 Summary:        iPhone calls, messages and notifications on the GNOME desktop
 License:        GPL-2.0-or-later AND MIT
 URL:            https://github.com/d101c/landline
@@ -13,7 +13,7 @@ Requires:       gnome-shell >= 51
 Requires:       bluez bluez-obexd polkit procps-ng
 
 %description
-A quiet dot in the top bar when the iPhone is linked over Bluetooth: read and
+A small phone icon in the top bar when the iPhone is linked over Bluetooth: read and
 answer messages, answer or decline calls, see the notifications of the other
 apps. Nothing is installed on the iPhone.
 
@@ -80,6 +80,10 @@ fi
 %{_datadir}/gnome-shell/extensions/landline@d101c.github.io/
 
 %changelog
+* Tue Dec 01 2026 Landline <landline@d101c.github.io> - 0.3.1-3
+- Extension 0.3.1: the repair of a broken pairing is no longer preceded by the optional "Keep the link steady" step once it was left.
+- No mark blinks on the icon while the links keep dropping; nothing moves again when Do Not Disturb ends.
+
 * Sun Nov 29 2026 Landline <landline@d101c.github.io> - 0.3.1-2
 - Extension 0.3: it no longer installs, updates or removes the engine.
 
