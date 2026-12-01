@@ -14,7 +14,7 @@ Architecture: amd64 arm64
 Depends: ${shlibs:Depends}, ${misc:Depends}, gnome-shell (>= 51), bluez,
  bluez-obexd, libcap2-bin, pkexec, procps
 Description: iPhone calls, messages and notifications on the GNOME desktop
- A quiet dot in the top bar when the iPhone is linked over Bluetooth: read
+ A small phone icon in the top bar when the iPhone is linked over Bluetooth: read
  and answer messages, answer or decline calls, see the notifications of the
  other apps. Nothing is installed on the iPhone.
  .
