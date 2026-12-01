@@ -86,6 +86,21 @@ const loop = new GLib.MainLoop(null, false);
         [exists(), defaultOf('tel'), defaultOf('callto')], [false, 'org.example.Phone.desktop', 'org.example.Meetings.desktop']);
     check('...the option off, nothing remembered', [keys['phone-links'], keys['phone-links-previous']], [false, []]);
 
+    // The caller went away meanwhile (the extension was disabled): the
+    // wait for the file to be seen ends, and it is undone like a failure.
+    const gone = new Gio.Cancellable();
+    gone.cancel();
+    thrown = null;
+    try {
+        await usePhoneLinks(settings, {name: 'Landline', comment: ''}, undefined, gone);
+    } catch (e) {
+        thrown = e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED);
+    }
+    await pause(300);
+    check('cancelled: said so, no file, the defaults as they were, the option off',
+        [thrown, exists(), defaultOf('tel'), defaultOf('callto'), keys['phone-links']],
+        [true, false, 'org.example.Phone.desktop', 'org.example.Meetings.desktop', false]);
+
     await usePhoneLinks(settings, {name: 'Landline', comment: 'Call phone numbers through your iPhone'});
     state = await phoneLinksState();
     check('on: the file is written, default for both', [exists(), state.ours, defaultOf('tel'), defaultOf('callto')],

@@ -58,31 +58,50 @@ export async function phoneLinksState() {
 
 // The desktop file as the system sees it once it is written: the list of
 // applications is reread a moment after a file appears.
-async function ourAppInfo() {
+// Cancelled (the extension is being disabled): the wait ends at once, its
+// source is removed and nothing more is done.
+async function ourAppInfo(cancellable) {
     for (let i = 0; i < 30; i++) {
+        cancellable?.set_error_if_cancelled();
         const info = GioUnix.DesktopAppInfo.new(DESKTOP_ID);
         if (info)
             return info;
-        await new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 100, () => {
-            resolve();
-            return GLib.SOURCE_REMOVE;
-        }));
+        await pause(100, cancellable);
     }
     return null;
 }
 
+function pause(ms, cancellable) {
+    return new Promise((resolve, reject) => {
+        let handler = 0;
+        const source = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+            if (handler)
+                cancellable.disconnect(handler);
+            resolve();
+            return GLib.SOURCE_REMOVE;
+        });
+        if (!cancellable)
+            return;
+        handler = cancellable.connect(() => {
+            GLib.Source.remove(source);
+            reject(new GLib.Error(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED, 'cancelled'));
+        });
+    });
+}
+
 // Throws when the file cannot be written or made the default; then what
 // was done is undone (#56): no file, the defaults as they were, the option
-// off. setDefault(info, type) is for the tests.
+// off. setDefault(info, type) is for the tests. cancellable: cancelled when
+// the caller goes away; counts as a failure, undone the same way.
 export async function usePhoneLinks(settings, {name, comment},
-    setDefault = (info, contentType) => info.set_as_default_for_type(contentType)) {
+    setDefault = (info, contentType) => info.set_as_default_for_type(contentType), cancellable = null) {
     if (settings.get_boolean('phone-links')) {
-        await writeHandler(settings, {name, comment}, setDefault);
+        await writeHandler(settings, {name, comment}, setDefault, [], cancellable);
         return;
     }
     const taken = [];
     try {
-        await writeHandler(settings, {name, comment}, setDefault, taken);
+        await writeHandler(settings, {name, comment}, setDefault, taken, cancellable);
     } catch (e) {
         await undo(taken).catch(() => {});
         settings.set_strv('phone-links-previous', []);
@@ -109,7 +128,7 @@ async function undo(taken) {
 }
 
 // taken: filled with {scheme, previous} as each scheme is made Landline's.
-async function writeHandler(settings, {name, comment}, setDefault, taken = []) {
+async function writeHandler(settings, {name, comment}, setDefault, taken = [], cancellable = null) {
     const previous = [];
     const before = new Map();
     for (const scheme of SCHEMES) {
@@ -128,7 +147,7 @@ async function writeHandler(settings, {name, comment}, setDefault, taken = []) {
     }
     await file.replace_contents_async(new TextEncoder().encode(desktopEntry(name, comment)), null, false,
         Gio.FileCreateFlags.REPLACE_DESTINATION, null);
-    const info = await ourAppInfo();
+    const info = await ourAppInfo(cancellable);
     if (!info)
         throw new Error('the phone links file was written but is not seen as an application');
     for (const scheme of SCHEMES) {

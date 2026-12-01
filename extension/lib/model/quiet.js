@@ -16,6 +16,10 @@ export const withQuiet = Base => class extends Base {
         Object.assign(this._quiet, change);
         if (this._hush() && !before)
             this._hushNow();
+        // Silence over: what waits is shown, and nothing from before or
+        // during it sets the icon moving again.
+        if (before && !this._hush())
+            this._attentionAt = null;
         this._changed();
     }
 

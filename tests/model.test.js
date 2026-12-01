@@ -1670,6 +1670,16 @@ function settle(c, ms = TOUR_MIN_STEP_MS) {
     c.model.cardClosed();
     c.model.setQuiet({dnd: false});
     check('Do Not Disturb off after a missed call: the bubble, still', c.model.view().icon, {state: 'unread', moving: false});
+    // Something that arrived just before the silence is not what makes the
+    // icon move after it either.
+    c = linked();
+    c.model.handleEvent(message());
+    c.now += MESSAGE_PILL_MS + 1000;
+    c.model.expire();
+    c.model.setQuiet({dnd: true});
+    c.model.handleEvent(message({handle: 'H2', body: 'Et maintenant ?'}));
+    c.model.setQuiet({dnd: false});
+    check('Do Not Disturb off soon after an earlier message: still', c.model.view().icon, {state: 'unread', moving: false});
 
     // A pill already on screen when silence begins.
     c = linked();
