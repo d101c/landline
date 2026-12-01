@@ -98,6 +98,7 @@ qu'un client est abonné) ou se tapent sur l'entrée standard, un par ligne :
                         l'iPhone pendant son absence : renvoyées, silent, par
                         « reconnexion »
     retire-notification la dernière notification est retirée sur l'iPhone
+    vide-notifications  toutes les notifications sont retirées sur l'iPhone
     appel-manque [nom]  l'iPhone publie un appel manqué (appli Téléphone, catégorie 2)
     repondeur           l'iPhone publie un message vocal (appli Téléphone, catégorie 3)
     refuse-envoi        le prochain envoi de message échouera
@@ -1789,6 +1790,11 @@ class FauxMoteur:
                 self.broadcast({"command": "bt_call_history", "calls": self.history})
         elif name == "retire-notification":
             if self.notifications:
+                n = self.notifications.pop()
+                self.broadcast({"command": "bt_notification_removed", "uid": n["uid"]})
+        elif name == "vide-notifications":
+            # L'iPhone n'a plus rien : chaque notification est retirée une à une.
+            while self.notifications:
                 n = self.notifications.pop()
                 self.broadcast({"command": "bt_notification_removed", "uid": n["uid"]})
         elif name == "refuse-envoi":
