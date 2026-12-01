@@ -66,7 +66,7 @@ export const withIcon = Base => class extends Base {
         if (conn.map_error === 'forbidden' || conn.pbap_error === 'forbidden' ||
             this._service(FIELD.messages) === SERVICE.forbidden ||
             this._service(FIELD.contacts) === SERVICE.forbidden ||
-            (this._linkComplete() && !this._allOn()) || this._notificationsRefused())
+            (this._linkComplete() && !this._allOn() && this._linkHeld()) || this._notificationsRefused())
             return 'switches';
         if (this._engineInstall?.outdated === true)
             return 'engine';

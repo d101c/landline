@@ -473,7 +473,7 @@ export default class PhoneExtension extends Extension {
         await usePhoneLinks(this._settings, {
             name: 'Landline',
             comment: this.gettext('Call phone numbers through your iPhone'),
-        });
+        }, undefined, this._cancellable);
     }
 
     _syncQuietSettings() {
@@ -815,6 +815,9 @@ export default class PhoneExtension extends Extension {
             break;
         case 'use-phone-links':
             this._usePhoneLinks().catch(e => {
+                // disable() came first: undone, nothing to say.
+                if (e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                    return;
                 warn(e, 'phone links');
                 // Phone Settings says what is wrong and can try again.
                 this.openPreferences();

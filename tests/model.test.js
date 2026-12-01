@@ -1491,18 +1491,22 @@ function settle(c, ms = TOUR_MIN_STEP_MS) {
     c.model.handleEvent(status());
     c.model.handleEvent(up());
     const seen = new Set();
+    const marks = new Set();
     let ms = 5000;
     for (let i = 0; i < 3; i++) {
         at(c, ms);
         c.model.handleEvent(down());
         seen.add(c.model.view().link);
+        marks.add(c.model.view().icon.state);
         ms += 2000;
         at(c, ms);
         c.model.handleEvent(bare());
         seen.add(c.model.view().link);
+        marks.add(c.model.view().icon.state);
         ms += 2000;
     }
     check('links flapping every 2 s: the indicator never swung', [...seen], ['linked']);
+    check('...and no mark came and went on its icon', [...marks], ['linked']);
     let v = c.model.view();
     check('three drops within 30 s: not shown yet', [v.link, v.unsteady], ['linked', null]);
     tick(c, ms + LINK_SETTLE_MS);
@@ -1654,6 +1658,28 @@ function settle(c, ms = TOUR_MIN_STEP_MS) {
         ['idle', {tone: 'quiet'}, null]);
     c.model.handleEvent(message({handle: 'H2', body: 'Et maintenant ?'}));
     check('...and the next message shows as usual', c.model.view().pill.text, 'Et maintenant ?');
+
+    // A call missed in silence, seen in the menu since: nothing of it is
+    // left to make the icon move once the silence is over.
+    c = linked();
+    c.model.setQuiet({dnd: true});
+    c.model.handleEvent(message());
+    c.model.handleEvent({command: 'bt_notification', uid: 10, app_id: 'com.apple.mobilephone', app_name: 'Phone',
+        title: 'Camille', subtitle: '', body: 'Missed Call', category: 2, timestamp: T0 / 1000, silent: false});
+    c.model.cardOpened();
+    c.model.cardClosed();
+    c.model.setQuiet({dnd: false});
+    check('Do Not Disturb off after a missed call: the bubble, still', c.model.view().icon, {state: 'unread', moving: false});
+    // Something that arrived just before the silence is not what makes the
+    // icon move after it either.
+    c = linked();
+    c.model.handleEvent(message());
+    c.now += MESSAGE_PILL_MS + 1000;
+    c.model.expire();
+    c.model.setQuiet({dnd: true});
+    c.model.handleEvent(message({handle: 'H2', body: 'Et maintenant ?'}));
+    c.model.setQuiet({dnd: false});
+    check('Do Not Disturb off soon after an earlier message: still', c.model.view().icon, {state: 'unread', moving: false});
 
     // A pill already on screen when silence begins.
     c = linked();
@@ -3635,6 +3661,25 @@ const audioState = (extra = {}) => ({
     e.model.cancelTour();
     e.model.startSteadyTour();
     check('...but asked for from Phone Settings: offered again', e.model.view().tour.step, 'permission');
+    // Escape on the wish alone is an answer too: the next click on the
+    // indicator goes to what it is for, not back to the wish.
+    e.model.closeTour();
+    check('Escape on the wish alone: the tour is over', e.model.view().tour, null);
+    e.model.startTour();
+    check('...and it counts as turned down: the next click goes to the search', e.model.view().tour.step, 'find');
+    e.model.cancelTour();
+    e.model.startSteadyTour();
+    check('...until it is asked for again from Phone Settings', e.model.view().tour.step, 'permission');
+    e.model.cancelTour();
+    // A needed setting is never let go that way.
+    const g2 = unlinked();
+    g2.model.setSystemSetup({...missing, le_params: false, elevation: true, command: ''});
+    g2.model.startTour();
+    g2.model.closeTour();
+    g2.model.startTour();
+    w = g2.model.view().tour;
+    check('Escape while a needed setting is missing: still asked, the wish with it',
+        [w.step, w.permissionNeeds, w.permissionWishes], ['permission', ['experimental', 'ertm'], ['le_params']]);
 
     // No password window here: a wish is not something to copy in a terminal.
     const h = unlinked();

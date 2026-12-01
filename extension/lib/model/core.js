@@ -516,6 +516,9 @@ export class ModelCore {
             times.push(this._iconSettlesAt());
         if (this._unsteady && this._steadySince !== null)
             times.push(this._steadySince + STEADY_MS);
+        // Links up with no service yet: what is missing is told once they held.
+        if (this._steadySince !== null && !this._linkHeld())
+            times.push(this._steadySince + this.settleMs);
         const call = this._activeCall();
         const start = call && this._callStarts.get(call.path);
         if (start !== undefined && start !== null && call) {

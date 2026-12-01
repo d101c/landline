@@ -208,7 +208,7 @@ if want reparation; then
 # ============================================================================
 # Appairage qui existe mais ne marche pas (captures r*)
 # ============================================================================
-echo '{"experimental": true, "device_class": true, "ertm": true, "persistent": true}' > "$FAUX_SETUP_STATE"
+echo '{"experimental": true, "device_class": true, "ertm": true, "persistent": true, "le_params": true}' > "$FAUX_SETUP_STATE"
 pilote helper; sleep 0.6
 moteur sans-iphone; moteur appairage-partiel; sleep 1.5
 expect "appairage partiel fait hors du parcours : jamais « relié », Link again" "$(field r01 "[d['view']['link'], d['strong'], d['icon']['state']]")" '["broken", "Link again", "bare"]'
@@ -265,7 +265,7 @@ if want panne; then
 # ============================================================================
 NOTICE="This computer can’t offer messages and contacts right now."
 relances() { grep -c "^RestartUnit landline-engine.service" "$OUT/systemd.log" 2>/dev/null; }
-echo '{"experimental": true, "device_class": true, "ertm": true, "persistent": true}' > "$FAUX_SETUP_STATE"
+echo '{"experimental": true, "device_class": true, "ertm": true, "persistent": true, "le_params": true}' > "$FAUX_SETUP_STATE"
 pilote helper; sleep 0.6
 moteur delai balayage 1; moteur delai liens 0.8; moteur delai oubli 0.5
 moteur sans-iphone; moteur obex-injoignable; sleep 1.2
@@ -424,7 +424,7 @@ if want cartes; then
 # ============================================================================
 # Cartes avec de vraies données (captures m*, c*)
 # ============================================================================
-echo '{"experimental": true, "device_class": true, "ertm": true, "persistent": true}' > "$FAUX_SETUP_STATE"
+echo '{"experimental": true, "device_class": true, "ertm": true, "persistent": true, "le_params": true}' > "$FAUX_SETUP_STATE"
 pilote helper; sleep 0.6
 moteur relie; moteur historique-reel; sleep 1.2
 N0=$(field m00 "d['neighbours']")
@@ -435,7 +435,7 @@ shot m01-menu-vraies-donnees
 pilote key Escape; sleep 0.6
 
 moteur message-long; sleep 1.2
-expect "long message d'un numéro : pastille bornée, pictogramme, numéro lisible" "$(field m02 "[d['strong'], d['pillWidth'] <= 300, d['view']['pill'].get('icon')]")" '["+41 76 555 01 42", true, "person"]'
+expect "long message d'un numéro : pastille bornée, numéro lisible" "$(field m02 "[d['strong'], d['pillWidth'] <= 300]")" '["+41 76 555 01 42", true]'
 expect "les icônes voisines n'ont pas bougé" "$(field m02 "d['neighbours']")" "$N0"
 shot m02-pastille-longue
 pilote click; sleep 1
@@ -504,7 +504,7 @@ if want stable; then
 # ============================================================================
 # Indicateur stable : rien ne clignote, rien ne s'étire (captures s*)
 # ============================================================================
-echo '{"experimental": true, "ertm": true, "persistent": true}' > "$FAUX_SETUP_STATE"
+echo '{"experimental": true, "ertm": true, "persistent": true, "le_params": true}' > "$FAUX_SETUP_STATE"
 pilote helper; sleep 0.6
 moteur relie; sleep 1.2
 pilote steady on; sleep 0.6
@@ -552,7 +552,7 @@ if want silence; then
 # ============================================================================
 # Ne pas déranger, écran partagé, sourdine : rien ne surgit (captures q*)
 # ============================================================================
-echo '{"experimental": true, "ertm": true, "persistent": true}' > "$FAUX_SETUP_STATE"
+echo '{"experimental": true, "ertm": true, "persistent": true, "le_params": true}' > "$FAUX_SETUP_STATE"
 pilote helper; sleep 0.6
 moteur relie; sleep 1.2
 pilote click; sleep 0.8; pilote key Escape; sleep 0.6
@@ -587,7 +587,7 @@ expect "écran partagé, appel : rien non plus" "$(bar q07)" "$REST"
 shot q4-silence-partage
 moteur raccroche; sleep 0.8
 pilote click; sleep 0.9
-expect "le menu dit pourquoi, et propose la sourdine" "$(field q08 "[d['view']['card']['notices'][0], 'mute' in d['controls']]")" '["Your screen is shared: nothing pops up here.", true]'
+expect "le menu ne le redit pas (GNOME le montre lui-même), et propose la sourdine" "$(field q08 "[d['view']['card']['notices'], 'mute' in d['controls']]")" '[[], true]'
 shot q5-silence-menu
 pilote key Escape; sleep 0.6
 pilote sharing auto; sleep 0.5
@@ -616,7 +616,7 @@ if want quotidien; then
 # Le quotidien : son, présence, « Reply in app », connexion de l'iPhone
 # (captures d*, h*)
 # ============================================================================
-echo '{"experimental": true, "ertm": true, "persistent": true}' > "$FAUX_SETUP_STATE"
+echo '{"experimental": true, "ertm": true, "persistent": true, "le_params": true}' > "$FAUX_SETUP_STATE"
 pilote helper; sleep 0.6
 moteur relie; sleep 1.2
 
@@ -659,10 +659,10 @@ moteur relie; sleep 1.2
 # --- autres applis : « Reply in app » quand l'expéditeur est sûr
 moteur notification-appli whatsapp; sleep 1.5
 expect "WhatsApp d'un contact au numéro unique : lien vers la conversation" "$(field d08 "list(d['replyLinks'].values())")" '["https://web.whatsapp.com/send?phone=41790000001"]'
-pilote hoverbanner; sleep 1.2
-expect "bulle dépliée : le bouton Reply in app" "$(field d08b "'Reply in app' in d['bannerTexts']")" 'true'
+pilote click; sleep 1.2
+expect "clic sur la pastille : sa carte, avec Open in WhatsApp Web" "$(field d08b "[d['view']['card']['kind'], any('Open in WhatsApp Web' in t for t in d['menuTexts'])]")" '["note", true]'
 shot d5-reply-in-app-bulle
-pilote click; sleep 0.6; pilote key Escape; sleep 4.5
+pilote key Escape; sleep 4.5
 moteur notification-appli groupe; moteur notification-appli whatsapp Inconnue; sleep 1.5
 expect "groupe, expéditeur absent des contacts : rien de proposé" "$(field d09 "[d['notifications'], len(d['replyLinks'])]")" '[3, 1]'
 moteur notification-appli telegram; sleep 1.2
@@ -675,7 +675,7 @@ if want internet; then
 # ============================================================================
 # Internet from iPhone : un seul réglage, ses états, l'icône (captures h*)
 # ============================================================================
-echo '{"experimental": true, "ertm": true, "persistent": true}' > "$FAUX_SETUP_STATE"
+echo '{"experimental": true, "ertm": true, "persistent": true, "le_params": true}' > "$FAUX_SETUP_STATE"
 pilote helper; sleep 0.6
 moteur relie; sleep 1.2
 pilote click; sleep 0.9
@@ -765,7 +765,7 @@ if want sobre; then
 # Lien classique à la demande : mode sobre, envoi suivi, notifications en
 # pause, appel annoncé, « Call… » (captures x*)
 # ============================================================================
-echo '{"experimental": true, "device_class": true, "ertm": true, "persistent": true}' > "$FAUX_SETUP_STATE"
+echo '{"experimental": true, "device_class": true, "ertm": true, "persistent": true, "le_params": true}' > "$FAUX_SETUP_STATE"
 pilote helper; sleep 0.6
 moteur relie; sleep 1.2
 for d in "ouverture 2.5" "mains-libres 3" "maintien 1.5" "composition 2" "envoi 2"; do moteur delai $d; done
@@ -950,10 +950,10 @@ expect "Decline avant le mains-libres : par la notification" "$(recu '"bt_call_a
 wait_for "d['conn']['classic_state']" '"idle"' 40
 moteur appel; sleep 1.2
 moteur raccroche; sleep 1.5
-expect "l'appelant renonce : la carte se ferme, l'appel manqué est une notification de GNOME" "$(field x28 "[d['view']['mode'], d['passiveOpen'], d['trayTitles']]")" '["idle", false, ["Phone: Camille Martin"]]'
-pilote tray; sleep 1
+expect "l'appelant renonce : la carte se ferme, l'appel manqué se lit sur l'icône" "$(field x28 "[d['view']['mode'], d['passiveOpen'], d['view']['icon']['state']]")" '["idle", false, "missed"]'
+pilote click; sleep 1
 shot x20-appel-manque
-pilote closetray; sleep 0.6
+pilote key Escape; sleep 0.6
 pilote clearall; sleep 0.6
 wait_for "d['conn']['classic_state']" '"idle"' 40
 
@@ -1135,7 +1135,7 @@ if want icones; then
 # ============================================================================
 # L'icône animée : deux styles, un dessin par état, plus de point (captures i*)
 # ============================================================================
-echo '{"experimental": true, "ertm": true, "persistent": true}' > "$FAUX_SETUP_STATE"
+echo '{"experimental": true, "ertm": true, "persistent": true, "le_params": true}' > "$FAUX_SETUP_STATE"
 pilote helper; sleep 0.6
 moteur relie; sleep 1.2
 pilote click; sleep 0.8; pilote key Escape; sleep 0.6
@@ -1244,7 +1244,7 @@ for style in phone handset; do
     film "i$k-9-reconnexion" 6
     pilote click; sleep 0.9
     # Le délai estimé (15 s pour une faute) a déjà couru, en partie ou en entier, pendant les relevés.
-    expect "$style, menu : le mot, puis pourquoi et quand" "$(field i25 "[t if t == 'Reconnecting…' else __import__('re').sub(r'( in (5|10|15) s|…)$', ' (quand)', t) for t in d['menuTexts'] if 'Reconnecting' in t or 'trying again' in t][:2]")" '["Reconnecting…", "The link keeps dropping, trying again (quand)"]'
+    expect "$style, menu : pourquoi et quand, en une ligne" "$(field i25 "[__import__('re').sub(r'( in (5|10|15) s|…)$', ' (quand)', t) for t in d['menuTexts'] if 'Reconnecting' in t or 'trying again' in t][:2]")" '["The link keeps dropping, trying again (quand)"]'
     shot "i$k-menu-reconnexion"
     pilote key Escape; sleep 0.6
     gsettings set org.gnome.desktop.interface enable-animations false; sleep 0.8
@@ -1308,25 +1308,32 @@ done
 fi
 
 if want courant; then
-echo '{"experimental": true, "device_class": true, "ertm": true, "persistent": true}' > "$FAUX_SETUP_STATE"
+echo '{"experimental": true, "device_class": true, "ertm": true, "persistent": true, "le_params": true}' > "$FAUX_SETUP_STATE"
 pilote helper; sleep 0.6
+# Cette partie attend chaque état dans la seconde, et un iPhone sans rien en
+# attente : la partie « icones » a réactivé l'extension (indicateur stable
+# de nouveau en service) et laissé des notifications sur le faux iPhone.
+pilote steady off
+moteur vide-notifications
 moteur relie; sleep 1
 ANS0=$(recu 'bt_call_action.*answer'); HUP0=$(recu 'bt_call_action.*hangup')
 # La partie « sobre », jouée avant, a déjà envoyé de ces commandes : on compte à partir d'ici.
 ANSP0=$(recu 'bt_call_action.*answer.*audio.*phone'); TOPHONE0=$(recu 'bt_set_call_audio.*phone.*persist.*false')
 # --- les notifications déjà présentes sur l'iPhone ne reviennent pas à chaque reconnexion
-moteur rafale 31; sleep 2
-expect "31 notifications préexistantes : ni bulle, ni entrée dans la liste" "$(field n01 "[d['banner'], d['notifications'], d['trayTitles']]")" '[null, 0, []]'
+moteur rafale 31
+wait_for "d['view']['mode']" '"summary"' 30
+expect "31 notifications préexistantes : dites une fois, en un résumé ; gardées pour le menu, rien dans la liste de GNOME" "$(field n01 "[d['view']['mode'], d['view']['pill']['strong'], d['notifications'], d['trayTitles']]")" '["summary", "While you were away:", 31, []]'
 pilote tray; sleep 1
 shot n1-rafale-liste-vide
 pilote closetray; sleep 0.6
+wait_for "d['view']['mode']" '"idle"' 40
 moteur notification Dentiste; sleep 1.5
-expect "puis une nouvelle, reçue en direct : une seule notification" "$(field n02 "[d['notifications'], d['trayTitles']]")" '[1, ["Agenda: Dentiste"]]'
+expect "puis une nouvelle, reçue en direct : elle seule fait une pastille" "$(field n02 "[d['view']['mode'], d['view']['pill'].get('strong'), d['notifications'], d['trayTitles']]")" '["note", "Agenda", 32, []]'
 sleep 4.5
 moteur reconnexion; sleep 2.5
-expect "reconnexion, toute la pile renvoyée : toujours une seule" "$(field n03 "[d['notifications'], d['trayTitles']]")" '[1, ["Agenda: Dentiste"]]'
+expect "reconnexion, toute la pile renvoyée : aucune pastille, rien de plus" "$(field n03 "[d['view']['mode'], d['notifications']]")" '["idle", 32]'
 moteur renvoi-bruyant; sleep 2
-expect "pile renvoyée sans « silent », sous d'autres numéros : rien de plus" "$(field n04 "[d['notifications'], d['trayTitles']]")" '[1, ["Agenda: Dentiste"]]'
+expect "pile renvoyée sans « silent », sous d'autres numéros : rien de plus" "$(field n04 "[d['view']['mode'], d['notifications']]")" '["idle", 32]'
 pilote tray; sleep 1
 shot n5-apres-reconnexion
 pilote closetray; sleep 0.6
@@ -1390,7 +1397,7 @@ pilote key Escape; sleep 0.6
 
 # --- hors de portée
 moteur hors-portee; sleep 1
-expect "hors de portée : point creux, glyphe atténué" "$(field s05 "[d['view']['link'], 'landline-dim' in d['classes']]")" '["away", true]'
+expect "hors de portée : le dessin grisé" "$(field s05 "[d['view']['link'], d['icon']['state']]")" '["away", "away"]'
 shot 05-hors-de-portee
 pilote click; sleep 0.8
 expect "hors de portée : même première ligne, nom au milieu, pas de batterie ; Out of range en une ligne dessous" "$(field e04 "[d['header']['nameText'], abs(2 * d['header']['name']['x'] + d['header']['name']['width'] - 2 * d['header']['row']['x'] - d['header']['row']['width']) <= 2, d['view']['card']['notices'], d['header']['battery'], d['header']['gauge']]")" '["iPhone de Camille", true, ["Out of range"], null, null]'
@@ -1498,26 +1505,29 @@ expect "Decline : raccroché côté moteur" "$(( $(recu 'bt_call_action.*hangup'
 
 # --- batterie faible
 moteur batterie-faible; sleep 1.2
-expect "batterie faible : une notification discrète, rien dans la barre" "$(field s23 "[d['strong'], d['banner'], d['trayTitles']]")" '["", "iPhone battery at 12 %", ["iPhone: iPhone battery at 12 %"]]'
+expect "batterie faible : l'icône le dit, ni pastille ni notification de GNOME" "$(field s23 "[d['strong'], d['view']['icon']['state'], d['trayTitles']]")" '["", "battery", []]'
 shot 19-batterie-faible
 moteur batterie 11; sleep 0.8
-expect "un point de moins : pas de seconde notification" "$(field s23b "d['trayTitles']")" '["iPhone: iPhone battery at 12 %"]'
-sleep 5; pilote clearall; moteur relie; sleep 0.6
+expect "un point de moins : rien de plus" "$(field s23b "[d['view']['mode'], d['view']['icon']['state']]")" '["idle", "battery"]'
+pilote click; sleep 0.8; pilote key Escape; sleep 0.6
+expect "menu vu : l'icône revient au repos" "$(field s23c "d['view']['icon']['state']")" '"linked"'
+pilote clearall; moteur relie; sleep 0.6
 
 # --- notification d'une autre appli
+NEG0=$(recu 'bt_notification_action.*negative'); ACT0=$(recu 'bt_notification_action')
 moteur notification; sleep 1.5
-expect "notification : source au nom de l'appli" "$(field s24 "d['trayTitles']")" '["Agenda: Dentiste"]'
+expect "notification : la pastille au nom de l'appli, rien dans la liste de GNOME" "$(field s24 "[d['view']['mode'], d['view']['pill'].get('strong'), d['trayTitles']]")" '["note", "Agenda", []]'
 shot 20-notification-bulle
-sleep 5
-pilote tray; sleep 1
+pilote click; sleep 1.2
+expect "clic sur la pastille : sa carte" "$(field s24b "[d['menuOpen'], d['view']['card']['kind']]")" '[true, "note"]'
 shot 21-notification-liste
-pilote dismiss Agenda; sleep 0.8
-expect "effacée ici : effacement relayé" "$(recu 'bt_notification_action.*negative')" 1
-pilote closetray; sleep 0.6
+pilote label Dismiss; sleep 0.8
+expect "Dismiss : effacement relayé, carte fermée" "$(( $(recu 'bt_notification_action.*negative') - NEG0 )), $(field s24c "d['menuOpen']")" '1, false'
 moteur notification Rappel; sleep 1
 moteur retire-notification; sleep 0.8
-expect "retirée sur l'iPhone : disparaît ici, sans relais" "$(field s25 "d['notifications']"), $(recu 'bt_notification_action')" "0, 1"
-expect "les messages ne font pas de bulle" "$(field s26 "d['sources']")" '[]'
+expect "retirée sur l'iPhone : disparaît ici, sans relais" "$(field s25 "d['notifications']"), $(( $(recu 'bt_notification_action') - ACT0 ))" "0, 1"
+sleep 6
+expect "plus rien n'attend : ni pastille ni appli listée" "$(field s26 "[d['view']['mode'], d['sources']]")" '["idle", []]'
 
 # --- appairage
 moteur appairage; sleep 1.2
@@ -1548,7 +1558,7 @@ expect "sans copie de root : l'étape montre la commande, Copy Commands par déf
 shot t17-autorisation-a-la-main
 pilote tpress copy; sleep 0.8
 expect "Copy Commands : copié, dit ; rien n'est lancé avec des droits" "$(field a02 "[d['tourDialog'], d['banner']]"), $(( $(cat "$OUT/pkexec.log" 2>/dev/null | wc -l) - PK0 ))" '[true, "Commands copied"], 0'
-echo '{"experimental": true, "device_class": true, "ertm": true, "persistent": true}' > "$FAUX_SETUP_STATE"
+echo '{"experimental": true, "device_class": true, "ertm": true, "persistent": true, "le_params": true}' > "$FAUX_SETUP_STATE"
 sleep 3.5
 expect "réglages faits à la main : vu sans clic, le parcours a quitté l'autorisation" "$(field a03 "[d['tourDialog'], d['view']['tour']['step'] != 'permission', d['view']['tour']['permission']]")" '[true, true, "done"]'
 pilote tpress cancel; sleep 1
@@ -1577,7 +1587,7 @@ pilote key Escape; sleep 0.5
 moteur bluetooth-allume; moteur relie; sleep 1.2
 
 # --- relié, mais des réglages qui ne tiendraient pas au redémarrage
-echo '{"experimental": true, "ertm": true, "persistent": {"experimental": true, "ertm": false}}' > "$FAUX_SETUP_STATE"
+echo '{"experimental": true, "ertm": true, "persistent": {"experimental": true, "ertm": false}, "le_params": true}' > "$FAUX_SETUP_STATE"
 pilote helper; sleep 0.8
 pilote click; sleep 0.8
 expect "réglages non persistants : relié, et le menu propose de finir" "$(field b02 "[d['view']['link'], 'permission' in d['controls']]")" '["linked", true]'
