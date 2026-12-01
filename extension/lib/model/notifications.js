@@ -75,13 +75,16 @@ export const withNotifications = Base => class extends Base {
             }
         }
         // A call that was missed, a voicemail left: the icon says so until
-        // the menu is opened. Only when new, never when sent again.
+        // the menu is opened. Only when new, never when sent again. In
+        // silence it is kept for later and the icon is not set moving.
         if (shownAs === undefined && n.category === CATEGORY_MISSED_CALL) {
             this._missed.add(n.uid);
-            this._attentionAt = this._now();
+            if (!this._hush())
+                this._attentionAt = this._now();
         } else if (shownAs === undefined && n.category === CATEGORY_VOICEMAIL) {
             this._voicemail.add(n.uid);
-            this._attentionAt = this._now();
+            if (!this._hush())
+                this._attentionAt = this._now();
         }
         this._shownNotes.set(print, n.uid);
         if (this._shownNotes.size > MAX_SHOWN_NOTES)

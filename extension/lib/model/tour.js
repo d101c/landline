@@ -639,6 +639,10 @@ export const withTour = Base => class extends Base {
             this._sendPairAnswer(false);
         if (tour.running && tour.operationId && !tour.paired)
             this._abandoned = tour.operationId;
+        // Leaving the step that only offered a wished setting is turning
+        // it down: the next click is not answered with that offer again.
+        if (tour.step === 'permission' && !this._needsPermission() && this._systemWishes().length > 0)
+            this._wishesDeclined = true;
         this._tour = null;
         // What "Fix It" said only made sense on the step that showed it.
         if (this._fix?.state === 'fixed')

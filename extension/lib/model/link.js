@@ -57,6 +57,14 @@ export const withLink = Base => class extends Base {
             (conn.map_open === true || conn.pbap_open === true || conn.ancs_ready === true);
     }
 
+    // The links have held long enough for what is still missing on them to
+    // be told: at once when a service works, else after the same wait as a
+    // state, so that links that keep dropping do not make a mark blink.
+    _linkHeld() {
+        return !this.steady || this._linkConfirmed() ||
+            (this._steadySince !== null && this._now() - this._steadySince >= this.settleMs);
+    }
+
     // What the indicator should show once things hold: a state of _link(),
     // or 'reconnecting'.
     _targetLink() {
