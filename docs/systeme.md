@@ -95,7 +95,7 @@ restent sur le système de l'utilisateur). Le préfixe vient d'une seule variabl
 |---|---|
 | `/usr/local/libexec/landline/landline-setup` | copie de l'assistant, appartenant à root : c'est elle que la fiche polkit désigne, et elle reste disponible pour `revert` même si l'extension est désinstallée |
 | `/usr/share/polkit-1/actions/io.github.d101c.landline.policy` | fiche polkit : message de la fenêtre de mot de passe |
-| `/etc/systemd/system/bluetooth.service.d/landline-experimental.conf` | **seulement si le mode expérimental est requis et que rien ne l'active déjà.** Reprend la ligne `ExecStart` existante de `bluetooth.service` (chemin de `bluetoothd` et options compris, jamais en dur) et ajoute `--experimental` |
+| `/etc/systemd/system/bluetooth.service.d/landline-experimental.conf` | **seulement si le mode expérimental est requis et que rien ne l'active déjà.** Reprend la ligne `ExecStart` existante de `bluetooth.service` (chemin de `bluetoothd` et options compris, jamais en dur) et ajoute `--experimental`, ainsi que `--noplugin=rap` (voir « Module RAP écarté ») |
 | `/etc/systemd/system/landline-ertm.service` | unité `oneshot` ordonnée après `sysfsutils.service` : charge le module `bluetooth` si besoin et écrit `N` |
 | `/etc/systemd/system/multi-user.target.wants/landline-ertm.service` | lien d'activation |
 
@@ -145,6 +145,26 @@ obtiendrait `CAP_NET_RAW` — même confiance que la copie de l'assistant lui-m�
 **Le retirer** : `sudo /usr/local/libexec/landline/landline-setup revert` (retire tout), ou à la main
 `sudo rm /usr/local/libexec/landline/landline-le-params /usr/local/libexec/landline/landline-le-params.managed`.
 Le moteur le constate à son prochain démarrage (`le_conn_params:"no_right"`) et ne demande plus rien.
+
+### Module RAP écarté
+
+Le mode expérimental de BlueZ charge aussi des modules expérimentaux dont le moteur ne se sert pas. L'un
+d'eux, `rap` (Ranging Profile, « Channel Sounding »), fait planter `bluetoothd` 5.87 : à chaque
+reconnexion d'un iPhone le journal montre `RAP unable to attach`, la session est enregistrée une
+deuxième fois, et le démon finit par s'arrêter sur `double free or corruption` ou
+`free(): invalid size` (#72). Tous les appareils Bluetooth sont alors coupés le temps que systemd le
+relance.
+
+Le fichier d'appoint écrit par `apply` lance donc `bluetoothd` avec `--noplugin=rap` :
+
+- la liste `--noplugin` (ou `-P`) déjà présente dans l'unité est complétée, jamais doublée :
+  `bluetoothd` ne retient que la dernière ;
+- un fichier d'appoint écrit par une version précédente de l'assistant est réécrit, et le
+  `bluetoothd` en service relancé (au prochain démarrage de l'ordinateur avec `--later`, ce que font
+  les paquets) ;
+- quand le mode expérimental vient d'un réglage qui n'est pas le nôtre (fichier d'appoint de
+  l'utilisateur, `main.conf`), rien n'est modifié : `apply` signale le risque et l'option à ajouter ;
+- à partir de BlueZ 5.88, plus de mode expérimental, donc plus rien à écarter.
 
 **Sur cette machine**, le fichier d'appoint `experimental.conf` posé à la main suffit déjà : `apply` ne
 crée pas `landline-experimental.conf` et **ne redémarre pas** `bluetoothd`.
@@ -398,7 +418,7 @@ appairés, messages, journal). Les réglages système ne sont pas touchés : le 
 
 | Commande | Ce qu'elle couvre |
 |---|---|
-| `system/tests/run.sh` | 185 vérifications : `status`, `apply`, `revert`, `--dry-run` dans des racines factices, avec doublures de `systemctl`, `btmgmt`, `udevadm`, `bluetoothctl` : machine vierge, machine déjà réglée à la main, idempotence, redémarrage simulé, retour à l'arborescence d'origine, cas particuliers (chemin Arch, options existantes, `main.conf`, fichier d'appoint tiers, `modprobe.d`, Bluetooth éteint), classe publiée sans effet sur `ready`, restes d'une version précédente retirés par `apply` et par `revert`, installation sous l'ancien nom reprise par `apply` et retirée par `revert`, versions de BlueZ (5.87 exigé, 5.88 et après non, illisible exigé, lecture de secours par `bluetoothd`), machine où il n'y a rien à demander, source de l'auxiliaire LE prise seulement à côté de l'assistant, jamais dans le dossier personnel de `PKEXEC_UID` ou `SUDO_UID` (#25), `systemd-analyze verify` |
+| `system/tests/run.sh` | 228 vérifications : `status`, `apply`, `revert`, `--dry-run` dans des racines factices, avec doublures de `systemctl`, `btmgmt`, `udevadm`, `bluetoothctl` : machine vierge, machine déjà réglée à la main, idempotence, redémarrage simulé, retour à l'arborescence d'origine, cas particuliers (chemin Arch, options existantes, `main.conf`, fichier d'appoint tiers, `modprobe.d`, Bluetooth éteint), classe publiée sans effet sur `ready`, restes d'une version précédente retirés par `apply` et par `revert`, installation sous l'ancien nom reprise par `apply` et retirée par `revert`, module RAP écarté (installation neuve, fichier d'appoint d'une version précédente réécrit et `bluetoothd` relancé, `--later`, fusion avec une liste `--noplugin`/`-P` existante, réglage de l'utilisateur laissé intact mais signalé), versions de BlueZ (5.87 exigé, 5.88 et après non, illisible exigé, lecture de secours par `bluetoothd`), machine où il n'y a rien à demander, source de l'auxiliaire LE prise seulement à côté de l'assistant, jamais dans le dossier personnel de `PKEXEC_UID` ou `SUDO_UID` (#25), `systemd-analyze verify` |
 | `system/tests/install.sh` | 70 vérifications : installation et désinstallation dans un HOME factice, migration d'une installation sous les anciens noms (à blanc, pour de bon, deux fois, dossier déjà présent), relevé `ldd` des copies, `systemd-analyze verify --user` de l'unité. Demande un moteur compilé (`BUILD_DIR`) |
 
 Les deux lancent `shellcheck` s'il est installé, et le signalent sinon.

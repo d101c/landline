@@ -240,7 +240,7 @@ dry="$(setup apply --dry-run)"
 check_eq "dry-run : rien n'est écrit" "$before" "$(snapshot)"
 check_eq "dry-run : aucune commande lancée" "" "$(cat "$R/.commands.log")"
 check "dry-run : annonce le fichier d'appoint" grep -q 'écrirait : /etc/systemd/system/bluetooth.service.d/landline-experimental.conf' <<< "$dry"
-check "dry-run : montre le contenu" grep -q '| ExecStart=/usr/libexec/bluetooth/bluetoothd --experimental' <<< "$dry"
+check "dry-run : montre le contenu" grep -q '| ExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=rap --experimental' <<< "$dry"
 check "dry-run : annonce le redémarrage" grep -q 'exécuterait : systemctl restart bluetooth.service' <<< "$dry"
 check "dry-run : prévient de la coupure" grep -q 'REDÉMARRAGE DU BLUETOOTH' <<< "$dry"
 
@@ -351,13 +351,13 @@ check_not "main.conf : pas de fichier d'appoint" test -e "$R/etc/systemd/system/
 new_root options
 sed -i 's|^ExecStart=.*|ExecStart=-/usr/libexec/bluetooth/bluetoothd --noplugin=sap|' "$R/usr/lib/systemd/system/bluetooth.service"
 setup apply >/dev/null
-check "options existantes de bluetoothd gardées, préfixe retiré" grep -qx 'ExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=sap --experimental' \
+check "options existantes de bluetoothd gardées, préfixe retiré, rap ajouté à la liste" grep -qx 'ExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=sap,rap --experimental' \
     "$R/etc/systemd/system/bluetooth.service.d/landline-experimental.conf"
 
 new_root arch
 sed -i 's|^ExecStart=.*|ExecStart=/usr/lib/bluetooth/bluetoothd|' "$R/usr/lib/systemd/system/bluetooth.service"
 setup apply >/dev/null
-check "chemin de bluetoothd lu dans l'unité (Arch)" grep -qx 'ExecStart=/usr/lib/bluetooth/bluetoothd --experimental' \
+check "chemin de bluetoothd lu dans l'unité (Arch)" grep -qx 'ExecStart=/usr/lib/bluetooth/bluetoothd --noplugin=rap --experimental' \
     "$R/etc/systemd/system/bluetooth.service.d/landline-experimental.conf"
 
 new_root surcharge
@@ -399,6 +399,97 @@ set -e
 check_eq "Bluetooth éteint : apply réussit" 0 "$rc"
 check "Bluetooth éteint : prêt quand même, la classe ne compte plus" \
     grep -q '"device_class":false,"ertm":true,"ready":true' <<< "$(tail -n 1 <<< "$out")"
+
+# --- 4 bis. module RAP ------------------------------------------------------
+
+DROPIN_FILE=etc/systemd/system/bluetooth.service.d/landline-experimental.conf
+
+echo "== Module rap : écarté là où le mode expérimental est demandé"
+new_root rap-neuf
+setup apply >/dev/null
+check "installation neuve : --noplugin=rap avant --experimental" grep -qx 'ExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=rap --experimental' "$R/$DROPIN_FILE"
+check "installation neuve : le fichier dit pourquoi" grep -q 'RAP unable to attach' "$R/$DROPIN_FILE"
+check_eq "installation neuve : le bluetoothd relancé n'a plus le module" \
+    '/usr/libexec/bluetooth/bluetoothd --noplugin=rap --experimental ' "$(tr '\0' ' ' < "$R/proc/4242/cmdline")"
+
+echo "== Module rap : fichier d'appoint d'une version précédente"
+# Ce qu'un « apply » de l'assistant 5 laissait : notre fichier, sans l'option.
+old_dropin() {
+    setup apply >/dev/null
+    sed -i 's| --noplugin=rap||' "$R/$DROPIN_FILE"
+    printf '/usr/libexec/bluetooth/bluetoothd\0--experimental\0' > "$R/proc/4242/cmdline"
+    : > "$R/.commands.log"
+}
+new_root rap-ancien
+old_dropin
+check_eq "avant : toujours prêt" "$ALL_TRUE" "$(status)"
+dry="$(setup apply --dry-run)"
+check "dry-run : annonce la réécriture" grep -q "écrirait : /$DROPIN_FILE" <<< "$dry"
+check "dry-run : annonce le redémarrage" grep -q 'exécuterait : systemctl restart bluetooth.service' <<< "$dry"
+check_eq "dry-run : aucune commande lancée" "" "$(cat "$R/.commands.log")"
+out="$(setup apply)"
+check "apply : fichier réécrit avec l'option" grep -qx 'ExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=rap --experimental' "$R/$DROPIN_FILE"
+check_eq "apply : un seul redémarrage de bluetoothd" 1 "$(grep -c '^systemctl restart bluetooth.service$' "$R/.commands.log")"
+check "apply : dit pourquoi il redémarre" grep -q 'REDÉMARRAGE DU BLUETOOTH : nécessaire pour écarter le module « rap »' <<< "$out"
+check "apply : systemd relit ses unités" grep -q 'daemon-reload' "$R/.commands.log"
+check_eq "apply : toujours prêt" "$ALL_TRUE" "$(tail -n 1 <<< "$out")"
+: > "$R/.commands.log"
+out="$(setup apply)"
+check_not "2e apply : rien d'écrit" grep -Eq '^(écrit|copié|lien créé) ' <<< "$out"
+check_not "2e apply : pas de redémarrage de bluetoothd" grep -q 'restart bluetooth.service' "$R/.commands.log"
+
+new_root rap-ancien-later
+old_dropin
+out="$(setup apply --later)"
+check "--later : fichier réécrit avec l'option" grep -qx 'ExecStart=/usr/libexec/bluetooth/bluetoothd --noplugin=rap --experimental' "$R/$DROPIN_FILE"
+check_not "--later : pas de redémarrage de bluetoothd" grep -q 'restart bluetooth.service' "$R/.commands.log"
+check "--later : le dit" grep -q 'le module « rap » est écarté au prochain démarrage' <<< "$out"
+reboot_machine
+check_eq "--later, après redémarrage : le module n'est plus chargé" \
+    '/usr/libexec/bluetooth/bluetoothd --noplugin=rap --experimental ' "$(tr '\0' ' ' < "$R/proc/4242/cmdline")"
+
+echo "== Module rap : options de bluetoothd déjà présentes"
+# rap_case <nom> <options de l'unité> <ligne attendue>
+rap_case() {
+    new_root "$1"
+    sed -i "s|^ExecStart=.*|ExecStart=/usr/libexec/bluetooth/bluetoothd $2|" "$R/usr/lib/systemd/system/bluetooth.service"
+    setup apply >/dev/null
+    check "« $2 » devient « $3 »" grep -Fqx "ExecStart=/usr/libexec/bluetooth/bluetoothd $3 --experimental" "$R/$DROPIN_FILE"
+}
+rap_case rap-deja     '--noplugin=rap'          '--noplugin=rap'
+rap_case rap-deja-2   '--noplugin=sap,rap -d'   '--noplugin=sap,rap -d'
+rap_case rap-tout     '--noplugin=*'            '--noplugin=*'
+rap_case rap-court    '-P sap -d'               '-P sap,rap -d'
+rap_case rap-colle    '-Psap'                   '-Psap,rap'
+rap_case rap-separe   '--noplugin sap'          '--noplugin sap,rap'
+rap_case rap-deux     '--noplugin=rap -P sap'   '--noplugin=rap -P sap,rap'
+rap_case rap-autre    '--plugin=input -d'       '--plugin=input -d --noplugin=rap'
+new_root rap-revert
+before="$(snapshot)"
+setup apply >/dev/null
+setup revert >/dev/null
+check_eq "revert : arborescence d'origine" "$before" "$(snapshot)"
+
+echo "== Module rap : mode expérimental venu d'un autre réglage"
+new_root rap-manuel
+mkdir -p "$R/etc/systemd/system/bluetooth.service.d"
+printf '[Service]\nExecStart=\nExecStart=/usr/libexec/bluetooth/bluetoothd --experimental\n' \
+    > "$R/etc/systemd/system/bluetooth.service.d/experimental.conf"
+printf '/usr/libexec/bluetooth/bluetoothd\0--experimental\0' > "$R/proc/4242/cmdline"
+user_file="$(cat "$R/etc/systemd/system/bluetooth.service.d/experimental.conf")"
+out="$(setup apply)"
+check_eq "fichier de l'utilisateur intact" "$user_file" "$(cat "$R/etc/systemd/system/bluetooth.service.d/experimental.conf")"
+check_not "pas de fichier d'appoint à nous" test -e "$R/$DROPIN_FILE"
+check "le risque est signalé, avec l'option à ajouter" grep -q 'à savoir : .*--noplugin=rap' <<< "$out"
+check_not "pas de redémarrage de bluetoothd" grep -q 'restart bluetooth.service' "$R/.commands.log"
+sed -i 's|--experimental|--noplugin=rap --experimental|' "$R/etc/systemd/system/bluetooth.service.d/experimental.conf"
+out="$(setup apply)"
+check_not "option déjà mise par l'utilisateur : rien à signaler" grep -q 'à savoir' <<< "$out"
+
+new_root rap-588
+echo 5.88 > "$R/.state/bluez-version"
+out="$(setup apply)"
+check_not "5.88 : rien à écarter, rien à signaler" grep -Eq 'noplugin|module « rap »' <<< "$out"
 
 # --- 5. classe d'appareil : plus exigée, restes d'une version précédente ----
 
@@ -495,7 +586,7 @@ check "apply --dry-run : annonce le retrait de l'ancienne unité ERTM" grep -q '
 check "apply --dry-run : annonce le retrait de l'ancien fichier d'appoint" grep -q 'retirerait : /etc/systemd/system/bluetooth.service.d/iphone-link-experimental.conf' <<< "$dry"
 check "apply --dry-run : annonce le nouveau fichier d'appoint" grep -q 'écrirait : /etc/systemd/system/bluetooth.service.d/landline-experimental.conf' <<< "$dry"
 check "apply --dry-run : annonce le retrait de l'ancienne fiche" grep -q 'retirerait : /usr/share/polkit-1/actions/io.github.d101c.iphone-link.policy' <<< "$dry"
-check_not "apply --dry-run : pas de redémarrage de bluetoothd" grep -q 'exécuterait : systemctl restart bluetooth.service' <<< "$dry"
+check "apply --dry-run : annonce le redémarrage qui écarte le module rap" grep -q 'exécuterait : systemctl restart bluetooth.service' <<< "$dry"
 : > "$R/.commands.log"
 out="$(setup apply)"
 while IFS= read -r f; do
@@ -503,7 +594,7 @@ while IFS= read -r f; do
 done <<< "$OLD_FILES"
 check_eq "apply : même arborescence qu'une installation neuve" "$fresh" "$(snapshot)"
 check_eq "apply : toujours prêt" "$ALL_TRUE" "$(tail -n 1 <<< "$out")"
-check_not "apply : pas de redémarrage de bluetoothd" grep -q 'restart bluetooth.service' "$R/.commands.log"
+check_eq "apply : un seul redémarrage de bluetoothd, pour écarter le module rap" 1 "$(grep -c '^systemctl restart bluetooth.service$' "$R/.commands.log")"
 check "apply : systemd relit ses unités" grep -q 'daemon-reload' "$R/.commands.log"
 reboot_machine
 check_eq "après redémarrage : toujours prêt" "$ALL_TRUE" "$(status)"

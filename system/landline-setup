@@ -12,6 +12,9 @@
 # Les deux réglages exigés :
 #   experimental  bluetoothd lancé avec --experimental (lien double BR/EDR + LE).
 #                 Non requis à partir de BlueZ 5.88, où l'API Bearer est stable.
+#                 Le fichier d'appoint écrit pour cela écarte aussi le module
+#                 expérimental « rap » (--noplugin=rap), qui fait planter
+#                 bluetoothd 5.87 à la reconnexion d'un iPhone.
 #   ertm          ERTM L2CAP actif (disable_ertm = N), nécessaire à MAP et PBAP
 #
 # Le réglage souhaité, jamais bloquant (« ready » n'en dépend pas) :
@@ -49,7 +52,7 @@
 # mais une étape d'activation a échoué ; 64 mauvais usage.
 set -euo pipefail
 
-VERSION=5
+VERSION=6
 # Le nom court : tout ce que l'assistant écrit sur le système en dérive.
 NAME=landline
 # Le nom des premières installations.
@@ -279,6 +282,67 @@ has_experimental_flag() {
     [[ "$1" =~ (^|[[:space:]])(--experimental|-E)([[:space:]]|$) ]]
 }
 
+# Le module RAP (Ranging, « Channel Sounding ») de BlueZ n'est chargé qu'en
+# mode expérimental. Avec BlueZ 5.87 il échoue à chaque reconnexion d'un
+# iPhone (« RAP unable to attach ») et finit par corrompre la mémoire de
+# bluetoothd (« double free or corruption »). Le moteur ne s'en sert pas :
+# là où nous demandons le mode expérimental, nous écartons ce module.
+# Un bluetoothd qui ne connaît pas ce module ignore l'option.
+RAP_PLUGIN=rap
+
+# Listes de modules écartés d'une ligne de commande de bluetoothd, une par
+# ligne : --noplugin=a,b  --noplugin a,b  -P a,b  -Pa,b
+noplugin_lists() {
+    local -a words=()
+    local i word
+    read -r -a words <<< "$1"
+    for ((i = 0; i < ${#words[@]}; i++)); do
+        word="${words[i]}"
+        case "$word" in
+            --noplugin=*) printf '%s\n' "${word#--noplugin=}" ;;
+            --noplugin|-P) i=$((i + 1)); printf '%s\n' "${words[i]:-}" ;;
+            -P?*) printf '%s\n' "${word#-P}" ;;
+        esac
+    done
+}
+
+# Vrai si la ligne de commande écarte déjà le module RAP. bluetoothd ne
+# retient que la dernière option --noplugin : c'est elle qui est lue.
+has_rap_excluded() {
+    local last
+    last="$(noplugin_lists "$1" | tail -n 1)"
+    [[ ",$last," == *",$RAP_PLUGIN,"* ]] || [[ ",$last," == *",*,"* ]]
+}
+
+# La même ligne de commande, module RAP écarté : ajouté à la dernière liste
+# --noplugin quand il y en a une (bluetoothd ne retient que la dernière),
+# sinon en nouvelle option.
+exclude_rap() {
+    local -a words=()
+    local i last=-1 word
+    if has_rap_excluded "$1"; then
+        printf '%s\n' "$1"
+        return 0
+    fi
+    read -r -a words <<< "$1"
+    for ((i = 0; i < ${#words[@]}; i++)); do
+        case "${words[i]}" in
+            --noplugin=*|-P?*) last=$i ;;
+            --noplugin|-P) i=$((i + 1)); last=$i ;;
+        esac
+    done
+    if [ "$last" -ge 0 ] && [ "$last" -lt "${#words[@]}" ]; then
+        word="${words[last]}"
+        case "$word" in
+            --noplugin=|-P|--noplugin) words[last]="$word$RAP_PLUGIN" ;;
+            *) words[last]="$word,$RAP_PLUGIN" ;;
+        esac
+        printf '%s\n' "${words[*]}"
+    else
+        printf '%s --noplugin=%s\n' "$1" "$RAP_PLUGIN"
+    fi
+}
+
 # Ligne ExecStart effective de bluetooth.service, d'après les fichiers d'unité
 # et d'appoint, dans l'ordre où systemd les lit. $1 = "sans-nous" : ignore le
 # nos fichiers d'appoint (le nôtre et celui de l'ancien nom).
@@ -359,10 +423,17 @@ current_experimental() {
     has_experimental_flag "$cmdline" || main_conf_experimental
 }
 
-# Vrai si un bluetoothd tourne sans le mode expérimental : lui seul oblige à
+# Vrai si un bluetoothd tourne sans le mode expérimental : il oblige à
 # redémarrer le service.
 running_without_experimental() {
     [ -n "$(running_bluetoothd_cmdline)" ] && ! current_experimental
+}
+
+# Vrai si un bluetoothd tourne en mode expérimental avec le module RAP.
+running_with_rap() {
+    local cmdline
+    cmdline="$(running_bluetoothd_cmdline)"
+    [ -n "$cmdline" ] && current_experimental && ! has_rap_excluded "$cmdline"
 }
 
 list_adapters() {
@@ -575,9 +646,12 @@ content_dropin() {
 # $MARKER. Do not edit: "$NAME-setup revert" removes this file.
 # Starts bluetoothd in experimental mode. Without it there is no Bluetooth LE
 # link to the iPhone, so no notifications.
+# The experimental Ranging plugin (rap) is left out: in BlueZ 5.87 it fails
+# each time an iPhone reconnects ("RAP unable to attach") and ends up
+# crashing bluetoothd ("double free or corruption").
 [Service]
 ExecStart=
-ExecStart=$1 --experimental
+ExecStart=$(exclude_rap "$1") --experimental
 EOF
 }
 
@@ -917,6 +991,7 @@ remove_old_install() {
 do_apply() {
     require_root apply
     local need_restart=0 units_changed=0 udev_changed=0 ertm_changed=0
+    local restart_reason=experimental
     local bluetoothd modprobe_bin
 
     modprobe_bin="$(tool_path modprobe /usr/sbin/modprobe)"
@@ -951,8 +1026,16 @@ do_apply() {
             if [ "$DRY" = 0 ] && ! persistent_experimental; then
                 die "un autre fichier d'appoint de bluetooth.service redéfinit ExecStart après $DROPIN : --experimental ne serait pas pris en compte"
             fi
+            # Notre fichier écarte le module RAP : un bluetoothd en service
+            # qui le charge encore (fichier d'une version précédente) doit
+            # être relancé pour en être débarrassé.
+            if running_with_rap; then need_restart=1; restart_reason=rap; fi
         fi
-        if running_without_experimental; then need_restart=1; fi
+        if running_without_experimental; then need_restart=1; restart_reason=experimental; fi
+    fi
+    if experimental_required && [ "$DRY" = 0 ] && persistent_experimental &&
+       ! has_rap_excluded "$(effective_execstart)"; then
+        say "à savoir : le mode expérimental vient d'un réglage qui n'est pas le nôtre et charge le module « $RAP_PLUGIN » de BlueZ, qui peut faire planter bluetoothd 5.87 quand un iPhone se reconnecte. Pour l'écarter, ajoutez --noplugin=$RAP_PLUGIN à la ligne de commande de bluetoothd."
     fi
 
     say "== Classe d'appareil"
@@ -991,8 +1074,13 @@ do_apply() {
         say "ERTM déjà actif"
     fi
 
-    if [ "$need_restart" = 1 ] && [ "$LATER" = 1 ]; then
+    if [ "$need_restart" = 1 ] && [ "$LATER" = 1 ] && [ "$restart_reason" = rap ]; then
+        say "pas de redémarrage du Bluetooth maintenant (--later) : le module « $RAP_PLUGIN » est écarté au prochain démarrage de l'ordinateur"
+    elif [ "$need_restart" = 1 ] && [ "$LATER" = 1 ]; then
         say "pas de redémarrage du Bluetooth maintenant (--later) : le mode expérimental prend effet au prochain démarrage de l'ordinateur"
+    elif [ "$need_restart" = 1 ] && [ "$restart_reason" = rap ]; then
+        say "REDÉMARRAGE DU BLUETOOTH : nécessaire pour écarter le module « $RAP_PLUGIN », qui fait planter bluetoothd. Clavier, souris et casques Bluetooth sont coupés quelques secondes."
+        sys_run systemctl restart bluetooth.service || warn "bluetooth.service n'a pas redémarré"
     elif [ "$need_restart" = 1 ]; then
         say "REDÉMARRAGE DU BLUETOOTH : nécessaire pour le mode expérimental. Clavier, souris et casques Bluetooth sont coupés quelques secondes."
         sys_run systemctl restart bluetooth.service || warn "bluetooth.service n'a pas redémarré"
